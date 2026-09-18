@@ -1,0 +1,23 @@
+;; futon2a — the ants active-inference simulation, split out of futon2 on
+;; 2026-09-18 (Joe's instruction: move, do not delete).
+;;
+;; Dependency direction is ants -> futon2, never the reverse: the simulation
+;; borrows futon2.aif.core-efe, .operational-witness and .precision. futon2
+;; requires nothing from here, which is what made the split safe.
+{:paths ["src" "resources" "." "scripts" "tools"]
+ :deps {org.clojure/clojure {:mvn/version "1.11.1"}
+        metosin/malli {:mvn/version "0.16.3"}
+        ;; the borrowed AIF core, plus futon2's own deps transitively
+        futon2/futon2 {:local/root "../futon2"}}
+ :aliases
+ {:run   {:main-opts ["-m" "ants.main"]}
+  :run-m {:main-opts ["-m" "ants.clj-ants-aif"]}
+  :bench {:main-opts ["-m" "ants.bench"]}
+  :viz   {:main-opts ["-m" "ants.visual"]}
+  :test  {:extra-paths ["test"]
+          :extra-deps {org.clojure/test.check {:mvn/version "1.1.1"}
+                       babashka/fs {:mvn/version "0.5.25"}
+                       babashka/process {:mvn/version "0.5.22"}
+                       io.github.cognitect-labs/test-runner
+                       {:git/tag "v0.5.1" :git/sha "dfb30dd"}}
+          :exec-fn cognitect.test-runner.api/test}}}
