@@ -66,3 +66,13 @@ claude-71 ruled on CR-d (`~/storage/c72/CRd-report.md`). This amendment replaces
 - **B in v1 is fixed, not learned.** The first carry API holds B fixed, because `QCarries` does not check B. It carries A/C/D/E with exact equality, and B is declared as a reduction in the record. So in v1 the map is given in B. A learned map, through enacted-action B learning, needs its own declared B seam, and is a later step.
 - **Acceptance item 3 is deferred, not dropped.** The key dependency ("fetch food" fails from *key not found*) is a transition fact, so it lives in the upper B, and B is fixed in carry v1. Item 3 therefore waits for the declared B seam. Until then, a v1 report states that item 3 was not tested. It must not substitute a weaker check, such as reading the dependency off a fixed B that someone wrote in.
 
+
+## Amendment 2 (2026-12-23): carry rounding approved; no interim grid
+
+Joe, 2026-12-23, to claude-71: "I think I did agree to the rounding, but maybe not explicitly so yes, that's fine and we don't need an interim grid, let's just make V3 and bring that up when it's ready."
+
+- **Rounding happens at the seam.** Each trial's record stays exact, so QLearn holds by equality. At the seam, the successor's before-field is `roundGrid g` of the predecessor's after-field, entry by entry. Counts stay strictly positive, and the handed-down D is renormalised exactly. `g` is a declared run-level input with no engine default; the proposal is 2^-30. Why: CR-2's 50-trial chain stalled at trial 4 because the largest exact denominator grew from 14 to 237 to 3,492 digits.
+- **Lean comes first.** claude-67 adds `QCarriesRounded g` beside `QCarries`, which stays unchanged. It states `before = roundGrid g after`, `before > 0`, and a lemma `|before − after| ≤ g/2` per entry per seam. Then comes the engine packet (claude-71 reviews): seam rounding in carry and successor input, plus a rounded chain checker. Planted cases: an unrounded successor, an off-grid entry, a zero count, and a wrong g. The CR-2 chain table is re-run to at least 10 trials, with denominator digits and timing.
+- **Acceptance item 2 changes.** "Every carry seam is exact" becomes "every carry seam satisfies `QCarriesRounded g`, with g stated".
+- **No interim exploring grid.** All effort goes to v3. Joe is told when v3 is ready.
+- **The cost warning stands, against new numbers.** The 67–71 s finish figure was measured at EXP-1. Since then PF-A to PF-L have brought ants H=4 finish to about 1 s. The 270-state check must be re-measured on the current engine (futon2 `756394ba7` or later).
