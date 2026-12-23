@@ -1,0 +1,53 @@
+# aif-ants-v3: a key-and-door text adventure on two levels (A1)
+
+Status: design, greenlit by Joe 2026-12-23 ("I'm happy to greenlight this as a design").
+Owner: claude-72 (ops, E-wm-causal-harness-and-adoption). The engine (futon2 `generic/`) is claude-71's.
+
+## Why
+- v2 (`src/ants/v2`) is one A0 trial. A text adventure such as Zork is long, so a single trial's horizon cannot grow with the game. Rob's standard example is finding a key to open a locked part of the map.
+- A1 is the deep temporal model: Da Costa et al. 2020, appendix A.4; mathlib4 `DarkTower/AIF/DeepTrial.lean` (`DeepRun`) and `SelectThenAct.lean`, at darktower 934c682279. The upper level chooses a subgoal. Each upper step is one whole lower A0 trial. The lower level hands up its smoothed estimate of its first state and its updated counts, and those counts carry into the next lower trial.
+- This demo is the smallest world in which the upper level has something to learn: the order of subgoals.
+
+## World (outside the model; no engine requires)
+- A 3×3 grid of rooms, with walls. It contains a nest, one food room behind one locked door, and one key somewhere in the open part.
+- Placement is seeded and random. The key is uniform over the open, non-nest rooms. The door always separates the food room from the rest. The world must not be tuned to make the demo succeed.
+- Commands: `north` `south` `east` `west` `take` `drop` `unlock`. `unlock` works only next to the door while holding the key, and it opens the door permanently. The ant carries at most one item, so it must drop or keep the key before taking food.
+- The world answers each command with an English sentence. Sensor noise is declared and matches the model's A counts, as in v2.
+- The run ends when food reaches the nest, or when the move budget (fuel) is exhausted. The record says which.
+
+## Reader (text → observation; the boundary)
+- A declared, versioned table maps each reply to one of: *nest here*, *food here*, *food scent*, *key here*, *locked door*, *blocked*, *nothing*.
+- The model never sees text. The reader version goes in every record.
+- The reader is tested on paraphrases that are not in its table: either they are read correctly, or they are refused as `:unread`. They never fall back silently to *nothing*.
+- For Zork, this reader is the part that Rob's agent-skills pipeline would supply.
+
+## Lower level (A0 run per upper step)
+- States: room × holding {nothing, key, food} × door {locked, open}, which is 9×3×2 = 54.
+- Actions: the 7 commands. H = 2, so 49 policies.
+- **B is learned**, from flat, by enacted-action B learning (the BL-1E route signed off at the lock). The map, and the fact that the door blocks until it is opened, is learned rather than given.
+- It hands up its smoothed first-state estimate and its updated counts. The upper level reads nothing else: not the commands, the text or the beliefs.
+
+## Upper level
+- States: *key not found*, *key held*, *door open*, *food held*, *delivered*.
+- Subgoals (actions): explore, get key, open door, fetch food, go home. H = 2, so 25 policies.
+- Each upper step, the upper prediction sets the lower prior D through the link (`DeepRun`). The chosen subgoal sets the lower preferences C ("the selected task is data for the inner process", `SelectThenAct`).
+- Preference: *delivered* only. The key is not preferred in its own right. The upper level has to discover, in its learned B, that "fetch food" fails from *key not found*.
+
+## Prerequisites (engine; claude-71 reviews)
+1. A Clojure producer and checker for carrying counts from one trial to the next, with exact equality at the seam (`DarkTower/AIF/RunRecord.lean:634–646`). PERF-d Q4 found that none exists.
+2. A Clojure two-level run (`DeepRun`), with records for both levels.
+3. Cost: time a 54-state, 7-action, H=2 lower trial after EXP-1 (futon2 `2ea2474255`) before building on it. If it is too slow, the fallbacks are a 2×3 map, or merging take/unlock into one `use`.
+
+## Acceptance, fixed now, before any evidence
+1. Report over at least 50 seeds, including every failure. Do not drop or select seeds.
+2. Per seed, report: delivered or budget exhausted; moves used; whether both verdicts (`:run`, `:QCountsValid`) are valid on every lower record and every upper record; whether every carry seam is exact.
+3. The learned upper B shows the dependency, with lower mass on "fetch food" succeeding from *key not found* than from *door open*. Report it as numbers per seed, not as a single example.
+4. A random-subgoal baseline on the same seeds. The demo has to beat it on deliveries within the budget, or the report says plainly that it did not.
+5. Per-step timing table for the lower and upper trials, with futon2a and engine shas and cold/warm JVM stated (the convention agreed with claude-71, 2026-12-23).
+6. This is a prepared demonstration world, not War Machine evidence.
+
+## Order of work
+- World and reader: independent of the engine, buildable now.
+- Carry (prerequisite 1): discovery, then build.
+- Two-level run (prerequisite 2).
+- The demo, against the acceptance above.
