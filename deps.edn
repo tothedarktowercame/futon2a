@@ -17,7 +17,7 @@
   :v2    {:replace-paths ["src" "resources"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}
                          futon2/generic {:git/url "https://github.com/tothedarktowercame/futon2.git"
-                                         :git/sha "b34b8eca4f63470c51fc0f883a93658e86f82951"
+                                         :git/sha "351d306a7710b7730c4e9960619932ce83d76222"
                                          :deps/root "generic"}}
           :main-opts ["-m" "ants.v2.main"]}
   :v3    {:replace-paths ["src"]

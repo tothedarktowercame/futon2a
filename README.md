@@ -91,7 +91,7 @@ Clojure ≥ 1.11 (the engine uses `abs`). Tested with OpenJDK 21.0.12.1 and
 Clojure 1.11.1, selected by the alias. The first run needs network access to
 GitHub and the normal Clojure Maven repositories. No sibling checkouts are
 needed: `:v2` replaces the v1 dependencies and pins Futon2's `generic/` module
-at `b34b8eca4f63470c51fc0f883a93658e86f82951`. The v1 aliases still use their
+at `351d306a7710b7730c4e9960619932ce83d76222`. The v1 aliases still use their
 existing local-root dependency.
 
 ```sh
@@ -153,7 +153,8 @@ requires both verdicts and matching observations and enacted indices; check
 in a completed run. The inference engine uses policy-conditioned beliefs, not
 hidden state or an enacted-action intervention supplied by the adapter.
 
-Seed 42, `:delta-beta` = `1/4096`, Linux/OpenJDK 21, turn fuel = 8,
+Seed 42, `:delta-beta` = `1/4096`, engine
+`351d306a7710b7730c4e9960619932ce83d76222`, Linux/OpenJDK 21, turn fuel = 8,
 record fuel = 8, `:n` = 64. These are elapsed seconds in `demo/run-demo`,
 excluding JVM startup and wire encoding. For each horizon there were three
 fresh JVMs measuring their first trial (cold) and three measuring their
@@ -162,13 +163,13 @@ second trial after one untimed run (warm), with `-Xmx1500m
 
 | H | Cold median [range], s | Warm median [range], s | World outcome (both verdicts valid) |
 |---|---:|---:|---|
-| 1 | 0.886 [0.718–0.904] | 0.656 [0.508–0.720] | Picked up; no delivery |
-| 2 | 2.727 [2.567–3.118] | 1.982 [1.896–2.000] | Delivered on the second action |
-| 3 | 8.037 [7.645–9.037] | 6.931 [6.705–8.682] | Delivered on the second action; stayed home |
-| 4 | 67.465 [65.350–68.170] | 57.770 [50.827–60.170] | Delivered on the second action; stayed home |
+| 1 | 0.477 [0.445–0.509] | 0.265 [0.237–0.277] | Picked up; no delivery |
+| 2 | 1.214 [1.160–1.345] | 0.732 [0.722–0.752] | Delivered on the second action |
+| 3 | 4.552 [4.420–4.567] | 3.753 [3.626–3.850] | Delivered on the second action; stayed home |
+| 4 | 12.537 [11.785–12.624] | 12.457 [10.503–12.775] | Delivered on the second action; stayed home |
 
-H=4 is the configured cap; allow more than 60 s. Policy enumeration grows
-exponentially, so H=2 is the recommended smoke test.
+H=4 is the configured cap. These are measurements, not a timeout guarantee.
+Policy enumeration grows exponentially, so H=2 is the recommended smoke test.
 
 This is a prepared demo model, not War Machine evidence. `:G` and F are
 the generic engine's A0 quantities, not v1's controller score or sensory-error
