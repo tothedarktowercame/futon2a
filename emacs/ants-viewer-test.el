@@ -84,6 +84,23 @@
     (should (ants-viewer-test--shows "Delivered: 1"))
     (should (string-match-p "End: ok.*run=valid.*ants.edn" header-line-format))))
 
+(ert-deftest ants-viewer-live-step-without-optional-telemetry ()
+  (ants-viewer-test--with-viewer t
+    (ants-viewer-test--feed ants-viewer-test--start ants-viewer-test--frame0
+                            "{\"event\":\"step\",\"t\":0,\"observation\":\"home-cue\",\"selected\":\"forage\",\"elapsed_ms\":220}")
+    (should (equal header-line-format " Ant Farm | Live"))
+    (should (ants-viewer-test--shows "Observation: home-cue\nSelected: forage\nElapsed: 220 ms\n"))
+    (should-not (ants-viewer-test--shows "Beta:"))
+    (should-not (ants-viewer-test--shows "Posterior"))))
+
+(ert-deftest ants-viewer-replay-end-with-empty-verdicts ()
+  (ants-viewer-test--with-viewer nil
+    (ants-viewer-test--feed ants-viewer-test--start ants-viewer-test--frame0
+                            "{\"event\":\"end\",\"status\":\"ok\",\"verdicts\":{},\"run_file\":\"/tmp/ants.edn\"}")
+    (let ((status "End: ok | replay: no engine verdict | Run: /tmp/ants.edn"))
+      (should (equal header-line-format (concat " Ant Farm | " status)))
+      (should (ants-viewer-test--shows status)))))
+
 (ert-deftest ants-viewer-replay-steps-and-auto-plays-with-terminal-visible ()
   (ants-viewer-test--with-viewer nil
     (ants-viewer-test--feed ants-viewer-test--start ants-viewer-test--frame0 ants-viewer-test--frame1

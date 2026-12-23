@@ -21,6 +21,11 @@
   "Directory containing the futon2a `:v2-view' Clojure alias."
   :type 'directory)
 
+(defcustom ants-viewer-command '("clojure" "-Srepro" "-M:v2-view")
+  "Viewer driver executable and arguments, before `live' or `replay'.
+The default uses the standalone futon2a `:v2-view' alias."
+  :type '(cons (string :tag "Executable") (repeat (string :tag "Argument"))))
+
 (defcustom ants-viewer-play-interval 0.6
   "Seconds per frame during automatic playback."
   :type 'number)
@@ -197,7 +202,9 @@
       (maphash (lambda (k v) (push (format "%s=%s" k v) pairs)) verdicts))
     (concat "End: " status
             (when-let* ((reason (gethash "reason" event))) (format " (%s)" reason))
-            (when pairs (concat " | " (string-join (sort pairs #'string<) ", ")))
+            (cond (pairs (concat " | " (string-join (sort pairs #'string<) ", ")))
+                  ((and (not ants-viewer--live) (hash-table-p verdicts))
+                   " | replay: no engine verdict"))
             (when file (format " | Run: %s" file)))))
 
 (defun ants-viewer--event (line)
@@ -299,7 +306,7 @@
       (condition-case err
           (setq ants-viewer--process
                 (make-process :name "ants-viewer" :buffer buffer :stderr ants-viewer--stderr
-                              :command (append '("clojure" "-M:v2-view") args)
+                              :command (append ants-viewer-command args)
                               :coding 'utf-8-unix :connection-type 'pipe :noquery t
                               :filter #'ants-viewer--filter :sentinel #'ants-viewer--sentinel))
         (file-error (setq ants-viewer--terminal (format "Error: %s" (error-message-string err)))))
