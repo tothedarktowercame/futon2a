@@ -70,10 +70,19 @@
          {:trace trace :delivered? (boolean (some #(= :delivered-food (:effect %)) trace))}
          outcome))
 
-(defn- run-started [seed actions horizon begun]
-  (let [base {:schema/id schema-id :seed seed :horizon horizon}]
-    (loop [state begun environment (world/start seed) trace [] t 0]
-      (let [observation (world/observe environment)
+(defn- notify-step! [on-step started t observation choice index effect environment state]
+  (when on-step
+    (on-step {:t t :observation observation :choice choice :enacted-index index
+              :effect effect :world-after environment :state state
+              :elapsed-ms (quot (- (System/nanoTime) started) 1000000)})))
+
+(defn- run-started [seed actions horizon begun {:keys [on-start on-step]}]
+  (let [base {:schema/id schema-id :seed seed :horizon horizon}
+        initial (world/start seed)]
+    (when on-start (on-start initial))
+    (loop [state begun environment initial trace [] t 0]
+      (let [started (when on-step (System/nanoTime))
+            observation (world/observe environment)
             step (trial/step turn-fuel state (model/received :said observation))
             next-state (:state step)
             phase (:phase next-state)
@@ -96,7 +105,8 @@
 
           (= t horizon)
           (if (and (= :none (:status choice)) (= :last-step (:reason choice)))
-            (let [finished (trial/finish next-state)]
+            (let [_ (notify-step! on-step started t observation choice nil nil environment next-state)
+                  finished (trial/finish next-state)]
               (response base recorded
                         (if (:status finished)
                           (engine-outcome :finish finished)
@@ -107,6 +117,7 @@
 
           (and (integer? u) (<= 0 u) (< u (count actions)))
           (let [{:keys [world effect]} (world/enact environment (get actions u))]
+            (notify-step! on-step started t observation choice u effect world next-state)
             (recur next-state world
                    (conj trace (assoc row :enacted-index u :effect effect)) (inc t)))
 
@@ -124,25 +135,29 @@
 (defn run-trial
   "Run a counts-mode input compatible with the demo world. Validate the
   model before initializing or observing the world. A supplied :delta-beta
-  must match the derived value. No early stop is declared."
-  [seed {:keys [horizon actions observations beta-prior delta-beta] :as input}]
-  (let [base {:schema/id schema-id :seed seed :horizon horizon}
-        derived (delta-beta-for beta-prior)
-        rejected (cond
-                   (not (int? seed)) :invalid-seed
-                   (not (horizon? horizon)) :invalid-horizon
-                   (not (contains? input :counts)) :counts-required
-                   (some? (:stop-test input)) :external-stop-test-unsupported
-                   (not= actions world/action-order) :incompatible-actions
-                   (not= observations world/observation-order) :incompatible-observations
-                   (nil? derived) :invalid-beta-prior
-                   (and (contains? input :delta-beta) (not= derived delta-beta)) :delta-beta-mismatch)]
-    (if rejected
-      (response base [] {:status :refused :stage :begin :reason rejected})
-      (let [begun (trial/begin (assoc input :delta-beta derived))]
-        (if (= :ok (:status begun))
-          (run-started seed actions horizon begun)
-          (response base [] (engine-outcome :begin begun)))))))
+  must match the derived value. No early stop is declared. Optional observers
+  see the initial world and successful steps (after enactment, if any)."
+  ([seed input] (run-trial seed input nil))
+  ([seed {:keys [horizon actions observations beta-prior delta-beta] :as input} observers]
+   (let [base {:schema/id schema-id :seed seed :horizon horizon}
+         derived (delta-beta-for beta-prior)
+         rejected (cond
+                    (not (int? seed)) :invalid-seed
+                    (not (horizon? horizon)) :invalid-horizon
+                    (not (contains? input :counts)) :counts-required
+                    (some? (:stop-test input)) :external-stop-test-unsupported
+                    (not= actions world/action-order) :incompatible-actions
+                    (not= observations world/observation-order) :incompatible-observations
+                    (nil? derived) :invalid-beta-prior
+                    (and (contains? input :delta-beta) (not= derived delta-beta)) :delta-beta-mismatch)]
+     (if rejected
+       (response base [] {:status :refused :stage :begin :reason rejected})
+       (let [begun (trial/begin (assoc input :delta-beta derived))]
+         (if (= :ok (:status begun))
+           (run-started seed actions horizon begun observers)
+           (response base [] (engine-outcome :begin begun))))))))
 
-(defn run-demo [seed horizon]
-  (run-trial seed (bundled-model horizon)))
+(defn run-demo
+  ([seed horizon] (run-demo seed horizon nil))
+  ([seed horizon observers]
+   (run-trial seed (bundled-model horizon) observers)))

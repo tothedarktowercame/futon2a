@@ -20,6 +20,9 @@
                                          :git/sha "351d306a7710b7730c4e9960619932ce83d76222"
                                          :deps/root "generic"}}
           :main-opts ["-m" "ants.v2.main"]}
+  ;; Layer after :v2 to share the engine pin without changing the EDN CLI.
+  :v2-view {:extra-deps {org.clojure/data.json {:mvn/version "2.5.2"}}
+            :main-opts ["-m" "ants.v2.view"]}
   :v3    {:replace-paths ["src"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}}
           :main-opts ["-m" "ants.v3.inspect"]}
