@@ -38,15 +38,16 @@
   (if (ratio? x) (str x) (str x "/1")))
 
 (defn- point-fields [event state]
-  ;; The engine exposes enclosures. Only a collapsed enclosure has an exact
-  ;; point value; a midpoint is not a certified posterior or beta.
+  ;; The viewer rows are actions, not policies. The engine indexes these
+  ;; masses in model action order; demo validates it against world/action-order.
   (let [[lo hi] (get-in state [:precision :beta-bracket])
         beta (point lo hi)
-        boxes (get-in state [:posterior-enclosure :posterior])
-        posterior (mapv (fn [{:keys [lo hi]}] (point lo hi)) boxes)]
+        masses (get-in state [:action :masses])
+        posterior (when (and (vector? masses) (= (count world/action-order) (count masses)))
+                    (mapv (fn [{:keys [lo hi]}] (point lo hi)) masses))]
     (cond-> event
       beta (assoc :beta (rational-string beta))
-      (and (seq posterior) (every? some? posterior))
+      (and posterior (every? some? posterior))
       (assoc :posterior (mapv rational-string posterior)))))
 
 (defn- error-event [status stage reason]

@@ -58,6 +58,27 @@
             (is (= [{:event "error" :status "refused" :stage "replay" :reason "invalid-run-file"}]
                    (events view/replay! path)))))))))
 
+(deftest posterior-uses-only-certified-action-points-in-wire-order
+  (let [p (fn [x] {:lo x :hi x})
+        exact-masses [(p 3/4) (p 1/4)]
+        state {:posterior-enclosure {:posterior (vec (repeat 16 (p 1/16)))}}
+        verdict {:run :valid :counts {:QCountsValid :valid}}]
+    (doseq [[masses expected] [[exact-masses ["3/4" "1/4"]]
+                               [[{:lo 2/3 :hi 3/4} (p 1/4)] nil]
+                               [[(p 1)] nil]
+                               [nil nil]]]
+      (with-redefs [demo/run-demo
+                    (fn [_ _ {:keys [on-step]}]
+                      (on-step {:t 0 :observation 0 :elapsed-ms 1
+                                :state (assoc-in state [:action :masses] masses)})
+                      {:status :ok :verdict verdict})]
+        (let [stream (events view/live! 42 4 nil)
+              step (first (of-type "step" stream))]
+          (is (= ["forage" "return"] (:actions (first stream))))
+          (if expected
+            (is (= expected (:posterior step)))
+            (is (not (contains? step :posterior)))))))))
+
 (deftest indeterminate-is-not-a-success-or-saved-run
   (with-run-file
     (fn [path]
