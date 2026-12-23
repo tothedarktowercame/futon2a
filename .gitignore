@@ -1,3 +1,7 @@
 
 # Clojure CLI classpath cache
 .cpcache/
+
+# v2 build output and Python smoke cache
+/target/
+__pycache__/

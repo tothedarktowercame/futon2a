@@ -11,7 +11,7 @@
 (def ^:private turn-fuel 8)
 
 (defn- horizon? [h]
-  (and (integer? h) (<= 1 h 3)))
+  (and (integer? h) (<= 1 h 4)))
 
 (defn bundled-model
   "Read the prepared model; optional H selects a declared habit-count row."

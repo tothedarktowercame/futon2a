@@ -16,7 +16,7 @@
   [{:keys [tile cargo? delivered?] :as world}]
   (let [cue (cond delivered? 3 cargo? 2 (= tile :food) 1 :else 0)
         rng (random-at world 0)]
-    (if (zero? (.nextInt rng 20))
+    (if (< (.nextInt rng 20) 3)
       (mod (+ cue 1 (.nextInt rng 3)) (count observation-order))
       cue)))
 
@@ -25,16 +25,17 @@
   [{:keys [tile cargo? delivered?] :as world} action]
   (let [[after effect]
         (cond
-          delivered? [world :already-delivered]
           (= action :forage)
           (cond
+            delivered? [(assoc world :tile :food :delivered? false) :left-after-delivery]
             cargo? [world :kept-cargo]
             (and (= tile :home) (zero? (.nextInt (random-at world 1) 8)))
             [(assoc world :tile :food) :pickup-missed]
             :else [(assoc world :tile :food :cargo? true) :picked-up])
           (= action :return)
-          (if cargo?
-            [(assoc world :tile :home :cargo? false :delivered? true) :delivered-food]
-            [(assoc world :tile :home) :returned-empty])
+          (cond
+            delivered? [world :kept-delivery]
+            cargo? [(assoc world :tile :home :cargo? false :delivered? true) :delivered-food]
+            :else [(assoc world :tile :home) :returned-empty])
           :else (throw (ex-info "Unknown world action" {:action action})))]
     {:world (update after :t inc) :effect effect}))

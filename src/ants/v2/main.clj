@@ -1,19 +1,16 @@
 (ns ants.v2.main
-  "Single EDN response on stdout. Positional arguments: optional seed and H."
-  (:require [ants.v2.demo :as demo]))
-
-(defn- cli-result [[seed horizon :as args]]
-  (let [seed-value (if seed (parse-long seed) demo/default-seed)
-        horizon-value (when horizon (parse-long horizon))]
-    (if (or (> (count args) 2) (nil? seed-value) (and horizon (nil? horizon-value)))
-      {:schema/id demo/schema-id :status :refused :stage :arguments :reason :usage
-       :usage "clojure -M:v2 [seed [H]]"}
-      (demo/run-demo seed-value horizon-value))))
+  "UTF-8 EDN over stdin/stdout; no engine-owned entry point."
+  (:gen-class)
+  (:require [ants.v2.wire :as wire])
+  (:import [java.io InputStreamReader OutputStreamWriter]
+           [java.nio.charset StandardCharsets]))
 
 (defn -main [& args]
-  (let [result (cli-result args)]
+  (let [output (OutputStreamWriter. System/out StandardCharsets/UTF_8)
+        result (if (seq args)
+                 (wire/emit! output {:schema/id wire/schema-id :status :refused
+                                     :stage :request :reason :unexpected-arguments})
+                 (wire/serve! (InputStreamReader. System/in StandardCharsets/UTF_8) output))]
     (when-not (= :ok (:status result))
       (binding [*out* *err*]
-        (println "A0 demo:" (:status result) (:stage result) (:reason result))))
-    (binding [*print-length* nil *print-level* nil]
-      (prn result))))
+        (println "A0 demo:" (:status result) (:stage result) (:reason result))))))

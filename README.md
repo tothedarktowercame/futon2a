@@ -86,41 +86,89 @@ requirements, or the external test data.
 
 ## v2: one ant on the generic A0 engine
 
-With the Clojure CLI, a JVM, and the existing sibling `../futon2` checkout
-(and its declared local dependencies), run from this repository:
+From a clean futon2a checkout on Linux, use a JDK and the Clojure CLI with
+Clojure ≥ 1.11 (the engine uses `abs`). Tested with OpenJDK 21.0.12.1 and
+Clojure 1.11.1, selected by the alias. The first run needs network access to
+GitHub and the normal Clojure Maven repositories. No sibling checkouts are
+needed: `:v2` replaces the v1 dependencies and pins Futon2's `generic/` module
+at `b34b8eca4f63470c51fc0f883a93658e86f82951`. The v1 aliases still use their
+existing local-root dependency.
 
 ```sh
-clojure -M:v2          # seed 42, horizon 2
-clojure -M:v2 42 2     # explicit seed and horizon (1–3)
-clojure -X:test :nses '[ants.v2.demo-test]'
+printf '{:seed 42 :horizon 2}\n' > req.edn
+clojure -Srepro -M:v2 < req.edn
+clojure -Srepro -T:build uber
+java -jar target/ants-v2.jar < req.edn
+clojure -Srepro -X:v2:v2-test :nses '[ants.v2.demo-test]'
 ```
 
-This is the local-root demo, not a standalone distribution. Engine-only
-packaging and the executable jar are separate work. This is a prepared demo
-model, not War Machine evidence. `:G` and F are the generic engine's A0
-quantities, not v1's augmented controller score or sensory-error proxy.
+`target/ants-v2.jar` is headless and needs only Java at run time. To exercise
+it from Python (tested with `edn_format` 0.7.5):
 
-`resources/ants/v2/model.edn` supplies exact B rows, initial counts, rates,
-precision settings and horizon-specific habit counts. The engine normalizes
-A/C/D from counts and checks learning. The separate two-tile world owns
-pickup, return and a seeded noisy sensor; the engine gets only the observation
-index. For seed 42 at H=2 the world picks up on action 0 (`:forage`), delivers
-on action 1 (`:return`), and supplies one final cue with no third action. Food
-delivery is absorbing but is not a checked early-stop condition. For example,
-seed 42 at H=3 delivers, then reports `:indeterminate` when the action-mass
-intervals overlap on the next active step. It does not choose a fallback.
+```sh
+python3 -m pip install edn_format
+clojure -Srepro -M:v2 < req.edn > cli.edn
+python3 scripts/run_v2.py target/ants-v2.jar --clojure-edn cli.edn
+```
 
-The entry point emits exactly one `:ants.v2/a0-trial-v1` EDN map on stdout;
-diagnostics go to stderr. Read ratios and big integers as exact EDN values.
-`:status :ok` means both record verdicts are valid and the trace matches the
-record's observations and enacted indices. Check `:delivered?` separately for
-the world objective. Refusal or indeterminacy is returned as typed data rather
-than a fallback action; check the map's status, not only the process exit code.
-The full `:record` and `:verdict` retain `:delta`, `:delta-l`, and `:n`. The
-verdict reads as `TrialRecord.Valid at 3δ` under the engine's reported bounds;
-no extra tolerance threshold or live provenance is claimed. The engine models
-policy-conditioned beliefs; the adapter neither feeds hidden state into
-inference nor injects the enacted action into those beliefs.
+### Wire format
+
+Send one UTF-8 EDN map on stdin and close stdin. `:seed` is a signed 64-bit
+integer and `:horizon` is 1–4. For example, `{:seed 42 :horizon 2}` uses the
+bundled model. An optional `:model` replaces the bundled model with a complete
+counts-mode config shaped like `resources/ants/v2/model.edn` (omit the
+resource-only `:alternate-habit-counts` and supply `:counts :e` for the request
+horizon). Use EDN integers or numeric **strings** in model tables and rates:
+for example `:delta-beta "1/8"` or `:omega-a "0.9"`. Unquoted `0.9` and `1/8`
+are not wire numbers. Conversion goes through the engine's shell converter;
+`:conversion-receipts` retains the lexeme, exact ratio and method by model
+path. Rows are checked, not repaired by the wire layer.
+
+Stdout is one `:ants.v2/a0-wire-v1` EDN map. Nonintegral exact numbers are
+quoted `"p/q"` strings throughout the response; integers remain integers.
+Diagnostics go to stderr. Check the response `:status`, not only the process
+exit code: `:refused` and `:indeterminate` are ordinary maps, with no fallback
+movement. A successful response includes the full record, verdict and trace;
+this excerpt omits most record fields:
+
+```edn
+{:schema/id :ants.v2/a0-wire-v1 :status :ok :delivered? true
+ :record {:stop 2 :n 64 :delta "4317457557984867/10907155347537920"
+          :delta-l "27854558783961/281474976710656"}
+ :verdict {:run :valid :counts {:QCountsValid :valid}}}
+```
+
+### Model, world and timings
+
+The world owns pickup, return and its seeded noisy sensor; only the cue
+index reaches the engine. After delivery, `:return` stays home and `:forage`
+leaves for the food tile empty. Both the world and the model distinguish
+those actions. Delivery and record validity are separate: `:status :ok`
+requires both verdicts and matching observations and enacted indices; check
+`:delivered?` for the world objective. There are H+1 observations and H actions
+in a completed run. The inference engine uses policy-conditioned beliefs, not
+hidden state or an enacted-action intervention supplied by the adapter.
+
+Seed 42, Linux/OpenJDK 21, warm dependency caches; wall-clock seconds include
+JVM startup. Turn fuel = 8, record fuel = 8, `:n` = 64. Both commands were
+limited to 60 s per run, with `-Xmx1024m -XX:ActiveProcessorCount=2`.
+
+| H | `-M:v2` (s) | Jar (s) | World outcome (both verdicts valid) |
+|---|---:|---:|---|
+| 1 | 1.48 | 0.89 | Picked up; no delivery |
+| 2 | 2.39 | 1.91 | Delivered at action 1 |
+| 3 | 5.88 | 5.49 | Delivered at action 1; stayed home |
+| 4 | 40.95 | 40.11 | Delivered at action 1; stayed home |
+
+H=4 is the configured cap; no run reached 60 s. Policy enumeration grows
+exponentially, so H=2 is the recommended smoke.
+
+This is a prepared demo model, not War Machine evidence. `:G` and F are
+the generic engine's A0 quantities, not v1's controller score or sensory-error
+proxy. The verdict reads as `TrialRecord.Valid at 3δ` at the reported bounds;
+there is no additional tolerance claim. The engine's ReceivedTurn citation
+test prints `SKIP` and passes when mathlib4 is absent; that pass in a clean
+checkout does not mean the citations were checked.
 
 ## Contents
 

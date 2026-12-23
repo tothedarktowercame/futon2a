@@ -14,7 +14,18 @@
   :run-m {:main-opts ["-m" "ants.clj-ants-aif"]}
   :bench {:main-opts ["-m" "ants.bench"]}
   :viz   {:main-opts ["-m" "ants.visual"]}
-  :v2    {:main-opts ["-m" "ants.v2.main"]}
+  :v2    {:replace-paths ["src" "resources"]
+          :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}
+                         futon2/generic {:git/url "https://github.com/tothedarktowercame/futon2.git"
+                                         :git/sha "b34b8eca4f63470c51fc0f883a93658e86f82951"
+                                         :deps/root "generic"}}
+          :main-opts ["-m" "ants.v2.main"]}
+  :v2-test {:extra-paths ["test"]
+            :extra-deps {io.github.cognitect-labs/test-runner
+                         {:git/tag "v0.5.1" :git/sha "dfb30dd"}}
+            :exec-fn cognitect.test-runner.api/test}
+  :build {:replace-deps {io.github.clojure/tools.build {:mvn/version "0.9.6"}}
+          :ns-default build}
   :test  {:extra-paths ["test"]
           :extra-deps {org.clojure/test.check {:mvn/version "1.1.1"}
                        babashka/fs {:mvn/version "0.5.25"}
