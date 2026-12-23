@@ -114,21 +114,32 @@
           (response base recorded {:status :refused :stage :action
                                    :reason :no-certified-index}))))))
 
+(defn- delta-beta-for
+  "Derive exact δβ = β_prior · 2^-12 from a positive integer or ratio;
+  return nil for an invalid prior. See futon2/holes/labs/wm-contract/LOCK-A0-A3.md:1044."
+  [beta-prior]
+  (when (and (or (integer? beta-prior) (ratio? beta-prior)) (pos? beta-prior))
+    (/ beta-prior 4096)))
+
 (defn run-trial
   "Run a counts-mode input compatible with the demo world. Validate the
-  model before initializing or observing the world. No early stop is declared."
-  [seed {:keys [horizon actions observations] :as input}]
+  model before initializing or observing the world. A supplied :delta-beta
+  must match the derived value. No early stop is declared."
+  [seed {:keys [horizon actions observations beta-prior delta-beta] :as input}]
   (let [base {:schema/id schema-id :seed seed :horizon horizon}
+        derived (delta-beta-for beta-prior)
         rejected (cond
                    (not (int? seed)) :invalid-seed
                    (not (horizon? horizon)) :invalid-horizon
                    (not (contains? input :counts)) :counts-required
                    (some? (:stop-test input)) :external-stop-test-unsupported
                    (not= actions world/action-order) :incompatible-actions
-                   (not= observations world/observation-order) :incompatible-observations)]
+                   (not= observations world/observation-order) :incompatible-observations
+                   (nil? derived) :invalid-beta-prior
+                   (and (contains? input :delta-beta) (not= derived delta-beta)) :delta-beta-mismatch)]
     (if rejected
       (response base [] {:status :refused :stage :begin :reason rejected})
-      (let [begun (trial/begin input)]
+      (let [begun (trial/begin (assoc input :delta-beta derived))]
         (if (= :ok (:status begun))
           (run-started seed actions horizon begun)
           (response base [] (engine-outcome :begin begun)))))))

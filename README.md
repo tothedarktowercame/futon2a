@@ -119,10 +119,15 @@ bundled model. An optional `:model` replaces the bundled model with a complete
 counts-mode config shaped like `resources/ants/v2/model.edn` (omit the
 resource-only `:alternate-habit-counts` and supply `:counts :e` for the request
 horizon). Use EDN integers or numeric **strings** in model tables and rates:
-for example `:delta-beta "1/8"` or `:omega-a "0.9"`. Unquoted `0.9` and `1/8`
+for example `:beta-prior "3/2"` or `:omega-a "0.9"`. Unquoted `0.9` and `3/2`
 are not wire numbers. Conversion goes through the engine's shell converter;
 `:conversion-receipts` retains the lexeme, exact ratio and method by model
 path. Rows are checked, not repaired by the wire layer.
+
+The caller declares `:delta-beta` to the engine as `(/ beta-prior 4096)`.
+The bundled prior is `1`, so the record contains `:delta-beta "1/4096"`.
+Omit `:delta-beta` from a custom model, or supply it as an assertion of the
+same exact value; a different value is refused with `:delta-beta-mismatch`.
 
 Stdout is one `:ants.v2/a0-wire-v1` EDN map. Nonintegral exact numbers are
 quoted `"p/q"` strings throughout the response; integers remain integers.
@@ -133,8 +138,7 @@ this excerpt omits most record fields:
 
 ```edn
 {:schema/id :ants.v2/a0-wire-v1 :status :ok :delivered? true
- :record {:stop 2 :n 64 :delta "4317457557984867/10907155347537920"
-          :delta-l "27854558783961/281474976710656"}
+ :record {:stop 2 :n 64 :delta-beta "1/4096"}
  :verdict {:run :valid :counts {:QCountsValid :valid}}}
 ```
 
@@ -149,19 +153,22 @@ requires both verdicts and matching observations and enacted indices; check
 in a completed run. The inference engine uses policy-conditioned beliefs, not
 hidden state or an enacted-action intervention supplied by the adapter.
 
-Seed 42, Linux/OpenJDK 21, warm dependency caches; wall-clock seconds include
-JVM startup. Turn fuel = 8, record fuel = 8, `:n` = 64. Both commands were
-limited to 60 s per run, with `-Xmx1024m -XX:ActiveProcessorCount=2`.
+Seed 42, `:delta-beta` = `1/4096`, Linux/OpenJDK 21, turn fuel = 8,
+record fuel = 8, `:n` = 64. These are elapsed seconds in `demo/run-demo`,
+excluding JVM startup and wire encoding. For each horizon there were three
+fresh JVMs measuring their first trial (cold) and three measuring their
+second trial after one untimed run (warm), with `-Xmx1500m
+-XX:ActiveProcessorCount=2`.
 
-| H | `-M:v2` (s) | Jar (s) | World outcome (both verdicts valid) |
+| H | Cold median [range], s | Warm median [range], s | World outcome (both verdicts valid) |
 |---|---:|---:|---|
-| 1 | 1.48 | 0.89 | Picked up; no delivery |
-| 2 | 2.39 | 1.91 | Delivered at action 1 |
-| 3 | 5.88 | 5.49 | Delivered at action 1; stayed home |
-| 4 | 40.95 | 40.11 | Delivered at action 1; stayed home |
+| 1 | 0.886 [0.718–0.904] | 0.656 [0.508–0.720] | Picked up; no delivery |
+| 2 | 2.727 [2.567–3.118] | 1.982 [1.896–2.000] | Delivered on the second action |
+| 3 | 8.037 [7.645–9.037] | 6.931 [6.705–8.682] | Delivered on the second action; stayed home |
+| 4 | 67.465 [65.350–68.170] | 57.770 [50.827–60.170] | Delivered on the second action; stayed home |
 
-H=4 is the configured cap; no run reached 60 s. Policy enumeration grows
-exponentially, so H=2 is the recommended smoke.
+H=4 is the configured cap; allow more than 60 s. Policy enumeration grows
+exponentially, so H=2 is the recommended smoke test.
 
 This is a prepared demo model, not War Machine evidence. `:G` and F are
 the generic engine's A0 quantities, not v1's controller score or sensory-error

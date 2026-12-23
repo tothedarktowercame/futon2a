@@ -19,6 +19,7 @@
 
 (def ^:private label-fields [:states :observations :actions :preference-extension])
 (def ^:private model-fields
+  ;; :delta-beta is an optional assertion, checked by demo/run-trial after decoding.
   (into #{:B :horizon :counts :rates :beta-prior :delta-beta
           :handed-D :novelty :record-options} label-fields))
 

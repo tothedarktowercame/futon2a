@@ -107,16 +107,35 @@
 (deftest numeric-text-round-trips-through-the-generic-shell
   (let [model (->> (demo/bundled-model 2)
                    (walk/postwalk (fn [x] (if (ratio? x) (str x) x))))
-        model (assoc-in model [:rates :omega-a] "0.9")
+        model (-> model
+                  (assoc :delta-beta "1/4096")
+                  (assoc-in [:rates :omega-a] "0.9"))
         result (edn/read-string (wire-response (pr-str {:seed 42 :horizon 2 :model model})))]
     (is (= :ok (:status result)))
-    (is (= "1/8" (get-in result [:record :delta-beta])))
+    (is (= "1/4096" (get-in result [:record :delta-beta])))
     (is (= "9/10" (get-in result [:record :omegaA])))
-    (is (= {:lexeme "1/8" :ratio "1/8" :method :ratio-literal}
+    (is (= {:lexeme "1/4096" :ratio "1/4096" :method :ratio-literal}
            (get-in result [:conversion-receipts [:delta-beta]])))
     (is (= {:lexeme "0.9" :ratio "9/10" :method :decimal-literal}
            (get-in result [:conversion-receipts [:rates :omega-a]])))
     (is (every? integer? (filter number? (tree-seq coll? seq result))))))
+
+(deftest derives-delta-beta-from-decoded-prior
+  (let [model (walk/postwalk #(if (ratio? %) (str %) %) (demo/bundled-model 1))
+        result (wire/handle-request {:seed 42 :horizon 1 :model (assoc model :beta-prior "3/2")})]
+    (is (not (contains? model :delta-beta)))
+    (is (= :ok (:status result)))
+    (is (= 3/8192 (get-in result [:record :delta-beta])))
+    (is (not (contains? (:conversion-receipts result) [:delta-beta])))))
+
+(deftest old-delta-beta-refused-in-model-and-wire
+  (let [model (assoc (demo/bundled-model 1) :delta-beta 1/8)
+        wire-model (walk/postwalk #(if (ratio? %) (str %) %) model)
+        refused {:status :refused :stage :begin :reason :delta-beta-mismatch :trace []}]
+    (doseq [result [(demo/run-trial 42 model)
+                    (edn/read-string
+                     (wire-response (pr-str {:seed 42 :horizon 1 :model wire-model})))]]
+      (is (= refused (select-keys result (keys refused)))))))
 
 (deftest float-input-never-reaches-the-engine
   (let [model (-> (walk/postwalk (fn [x] (if (ratio? x) (str x) x)) (demo/bundled-model 2))
