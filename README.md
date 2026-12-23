@@ -84,6 +84,44 @@ assertions, zero failures or errors**. The shared Futon2 namespaces are
 this checkout, **not** the `../futon2` local-root dependency, its sibling
 requirements, or the external test data.
 
+## v2: one ant on the generic A0 engine
+
+With the Clojure CLI, a JVM, and the existing sibling `../futon2` checkout
+(and its declared local dependencies), run from this repository:
+
+```sh
+clojure -M:v2          # seed 42, horizon 2
+clojure -M:v2 42 2     # explicit seed and horizon (1–3)
+clojure -X:test :nses '[ants.v2.demo-test]'
+```
+
+This is the local-root demo, not a standalone distribution. Engine-only
+packaging and the executable jar are separate work. This is a prepared demo
+model, not War Machine evidence. `:G` and F are the generic engine's A0
+quantities, not v1's augmented controller score or sensory-error proxy.
+
+`resources/ants/v2/model.edn` supplies exact B rows, initial counts, rates,
+precision settings and horizon-specific habit counts. The engine normalizes
+A/C/D from counts and checks learning. The separate two-tile world owns
+pickup, return and a seeded noisy sensor; the engine gets only the observation
+index. For seed 42 at H=2 the world picks up on action 0 (`:forage`), delivers
+on action 1 (`:return`), and supplies one final cue with no third action. Food
+delivery is absorbing but is not a checked early-stop condition. For example,
+seed 42 at H=3 delivers, then reports `:indeterminate` when the action-mass
+intervals overlap on the next active step. It does not choose a fallback.
+
+The entry point emits exactly one `:ants.v2/a0-trial-v1` EDN map on stdout;
+diagnostics go to stderr. Read ratios and big integers as exact EDN values.
+`:status :ok` means both record verdicts are valid and the trace matches the
+record's observations and enacted indices. Check `:delivered?` separately for
+the world objective. Refusal or indeterminacy is returned as typed data rather
+than a fallback action; check the map's status, not only the process exit code.
+The full `:record` and `:verdict` retain `:delta`, `:delta-l`, and `:n`. The
+verdict reads as `TrialRecord.Valid at 3δ` under the engine's reported bounds;
+no extra tolerance threshold or live provenance is claimed. The engine models
+policy-conditioned beliefs; the adapter neither feeds hidden state into
+inference nor injects the enacted action into those beliefs.
+
 ## Contents
 
 | path | what |
