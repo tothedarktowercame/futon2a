@@ -51,3 +51,18 @@ Owner: claude-72 (ops, E-wm-causal-harness-and-adoption). The engine (futon2 `ge
 - Carry (prerequisite 1): discovery, then build.
 - Two-level run (prerequisite 2).
 - The demo, against the acceptance above.
+
+## Amendment 1 (2026-12-23): how the subgoal reaches the lower level; B in v1
+
+claude-71 ruled on CR-d (`~/storage/c72/CRd-report.md`). This amendment replaces "the chosen subgoal sets the lower preferences C" above.
+
+- **The subgoal is a lower hidden state, set through D, and the lower C is fixed.** This is option (d), the deep-temporal construction (Friston et al. 2017, `refs/friston2017deep.txt`:102, 121, 151–155, 125). Upper states generate the lower initial states through D, and "prior preferences or goals are usually restricted to the highest levels".
+  - The lower state is (room, holding, door, subgoal). D comes from the upper prediction through the link.
+  - The lower A emits an extra outcome, *at-goal*, when the situation matches the subgoal. The fixed lower C prefers *at-goal*.
+  - The upper level steers completely through D, and the lower level can still revise its belief about the subgoal from evidence.
+  - This is covered by `DeepRun` as stated, which excludes preference links. It uses one process and one `QCarries` chain, with no new Lean.
+  - Why C cannot depend on the subgoal: in counts mode C is derived from raw c, so a subgoal-specific C would reseed c and break `cBefore=cAfter`.
+- **Cost warning.** The lower state space multiplies by the number of subgoals: 54 × 5 = 270 states. The 54-state trial already spends about 67–71 s in finish (CR-d Q5). Before building v3, the world must shrink or finish must get cheaper. Candidates: a 2×3 map, fewer subgoals (for example *explore* / *key* / *food*), or merging take and unlock into `use`. The choice is made after the finish discovery, against measured timings.
+- **B in v1 is fixed, not learned.** The first carry API holds B fixed, because `QCarries` does not check B. It carries A/C/D/E with exact equality, and B is declared as a reduction in the record. So in v1 the map is given in B. A learned map, through enacted-action B learning, needs its own declared B seam, and is a later step.
+- Acceptance item 3, the upper level learning the key dependency, still stands. That learning sits in the upper counts, which are carried.
+
