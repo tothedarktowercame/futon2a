@@ -67,8 +67,8 @@
     (ants-viewer-test--feed ants-viewer-test--step1)
     (should-not (ants-viewer-test--shows "Last completed step:"))
     (should (ants-viewer-test--shows "Observation: cargo-cue"))
-    (should-not (ants-viewer-test--shows "Beta:"))
-    (should-not (ants-viewer-test--shows "Posterior"))
+    (should (ants-viewer-test--shows "Beta: not exposed\nPosterior: not exposed\n"))
+    (should-not (ants-viewer-test--shows "Posterior by action:"))
     (ants-viewer-previous)
     (ants-viewer-test--feed ants-viewer-test--frame2 ants-viewer-test--frame3)
     (should (ants-viewer-test--shows "t: 0"))
@@ -89,9 +89,8 @@
     (ants-viewer-test--feed ants-viewer-test--start ants-viewer-test--frame0
                             "{\"event\":\"step\",\"t\":0,\"observation\":\"home-cue\",\"selected\":\"forage\",\"elapsed_ms\":220}")
     (should (equal header-line-format " Ant Farm | Live"))
-    (should (ants-viewer-test--shows "Observation: home-cue\nSelected: forage\nElapsed: 220 ms\n"))
-    (should-not (ants-viewer-test--shows "Beta:"))
-    (should-not (ants-viewer-test--shows "Posterior"))))
+    (should (ants-viewer-test--shows "Observation: home-cue\nSelected: forage\nBeta: not exposed\nPosterior: not exposed\nElapsed: 220 ms\n"))
+    (should-not (ants-viewer-test--shows "Posterior by action:"))))
 
 (ert-deftest ants-viewer-replay-end-with-empty-verdicts ()
   (ants-viewer-test--with-viewer nil
