@@ -17,22 +17,28 @@
   :v2    {:replace-paths ["src" "resources"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}
                          futon2/generic {:git/url "https://github.com/tothedarktowercame/futon2.git"
-                                         :git/sha "351d306a7710b7730c4e9960619932ce83d76222"
+                                         :git/sha "a46c31f3492e4935ff5744f2bd0156caa0f8b37e"
                                          :deps/root "generic"}}
           :main-opts ["-m" "ants.v2.main"]}
   ;; Standalone viewer entry point. Keep the generic pin in sync with :v2.
   :v2-view {:replace-paths ["src" "resources"]
             :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}
                            futon2/generic {:git/url "https://github.com/tothedarktowercame/futon2.git"
-                                           :git/sha "351d306a7710b7730c4e9960619932ce83d76222"
+                                           :git/sha "a46c31f3492e4935ff5744f2bd0156caa0f8b37e"
                                            :deps/root "generic"}
                            org.clojure/data.json {:mvn/version "2.5.2"}}
             :main-opts ["-m" "ants.v2.view"]}
+  :v2-dev {:replace-paths ["src" "resources"]
+           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}
+                          futon2/generic {:local/root "../futon2/generic"}
+                          org.clojure/data.json {:mvn/version "2.5.2"}}
+           :main-opts ["-m" "ants.v2.main"]}
   :v3    {:replace-paths ["src"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}}
           :main-opts ["-m" "ants.v3.inspect"]}
   :v2-test {:extra-paths ["test"]
-            :extra-deps {io.github.cognitect-labs/test-runner
+            :extra-deps {org.clojure/data.json {:mvn/version "2.5.2"}
+                         io.github.cognitect-labs/test-runner
                          {:git/tag "v0.5.1" :git/sha "dfb30dd"}}
             :exec-fn cognitect.test-runner.api/test}
   :build {:replace-deps {io.github.clojure/tools.build {:mvn/version "0.9.6"}}

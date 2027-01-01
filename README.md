@@ -91,8 +91,9 @@ Clojure ≥ 1.11 (the engine uses `abs`). Tested with OpenJDK 21.0.12.1 and
 Clojure 1.11.1, selected by the alias. The first run needs network access to
 GitHub and the normal Clojure Maven repositories. No sibling checkouts are
 needed: `:v2` replaces the v1 dependencies and pins Futon2's `generic/` module
-at `351d306a7710b7730c4e9960619932ce83d76222`. The v1 aliases still use their
-existing local-root dependency.
+at `a46c31f3492e4935ff5744f2bd0156caa0f8b37e`. The `:v2` and `:v2-view`
+pins require that commit to be pushed before a fresh checkout can fetch it.
+Until then, put futon2 next to futon2a and use `:v2-dev` as shown below.
 
 ```sh
 printf '{:seed 42 :horizon 2}\n' > req.edn
@@ -110,6 +111,42 @@ python3 -m pip install edn_format
 clojure -Srepro -M:v2 < req.edn > cli.edn
 python3 scripts/run_v2.py target/ants-v2.jar --clojure-edn cli.edn
 ```
+
+### See the variables in one episode
+
+With the sibling checkout, run
+
+```sh
+clojure -J-XX:ActiveProcessorCount=2 -M:v2-dev --variables
+clojure -J-XX:ActiveProcessorCount=2 -X:v2-dev:v2-test :dirs '["test/ants/v2"]'
+```
+
+The first command runs seed 42 for two actions. It prints one EDN map per
+variable, then the engine's run and count verdicts. The same rows are in
+`resources/ants-a0-variables.edn`. The record keeps exact values. The display
+converts scores and policy probabilities to doubles for legibility.
+
+The hidden state **s** describes the ant's location, cargo and delivery.
+The sensor reports a noisy cue **o**. The engine updates a **belief** about
+the state under each plan. **A** gives cue probabilities by state, **B**
+predicts the next state for each action, **C** favors delivery cues, and
+**D** starts the ant mostly at home. **E** gives the four plans habit weights
+in order FF, FR, RF, RR, where F means forage and R means return.
+
+Free energy **F** measures how well a plan explains the cues so far.
+Expected free energy **G** adds risk (mismatch with preferred cues) and
+ambiguity (uncertainty about what the sensor will say), then subtracts
+novelty. This example gives the food and delivery cues different reliability
+and uses reciprocal starting counts as novelty weights. These are choices
+in the ant model. The engine settles **β** and uses **γ = 1/β** for policy
+precision. The **policy posterior** supplies the probability mass for each
+next action. Here the ant forages, picks up food and returns to deliver it.
+At finish the ant learns A, C, D and E counts. B stays fixed. The episode
+ends there, so the updated counts show learning for a future run.
+
+The `--variables` model has unequal habits and nonzero novelty. The stdin
+example below uses the original bundled model with equal habits and zero
+novelty.
 
 ### Wire format
 
@@ -153,7 +190,7 @@ requires both verdicts and matching observations and enacted indices; check
 in a completed run. The inference engine uses policy-conditioned beliefs, not
 hidden state or an enacted-action intervention supplied by the adapter.
 
-Seed 42, `:delta-beta` = `1/4096`, engine
+Historical timings for the original bundled model, seed 42, `:delta-beta` = `1/4096`, engine
 `351d306a7710b7730c4e9960619932ce83d76222`, Linux/OpenJDK 21, turn fuel = 8,
 record fuel = 8, `:n` = 64. These are elapsed seconds in `demo/run-demo`,
 excluding JVM startup and wire encoding. For each horizon there were three

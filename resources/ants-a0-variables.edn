@@ -1,0 +1,17 @@
+[{:id :o, :file "src/ants/v2/world.clj", :line 14, :engine model/received, :step 1, :example-value :cargo-cue, :exercised? true, :note "Sensor cue"}
+ {:id :s, :file "src/ants/v2/world.clj", :line 23, :engine model/model-from-counts, :step 1, :example-value {:tile :food, :cargo? true, :delivered? false}, :exercised? true, :note "Hidden world after pickup"}
+ {:id :belief, :file "src/ants/v2/demo.clj", :line 86, :engine belief/belief-under, :step 1, :example-value 1239623/1257078, :exercised? true, :note "Carrying probability under forage then return"}
+ {:id :A, :file "src/ants/v2/variables.clj", :line 15, :engine model/model-from-counts, :step 0, :example-value [1/12 3/4 1/12 1/12], :exercised? true, :note "Cue probabilities at the food tile"}
+ {:id :B, :file "resources/ants/v2/model.edn", :line 8, :engine belief/predicted-state, :step 1, :example-value [7/8 0], :exercised? true, :note "Chance of carrying from home by action"}
+ {:id :C, :file "resources/ants/v2/model.edn", :line 11, :engine model/preference-at, :step 0, :example-value [1/34 1/34 4/17 12/17], :exercised? true, :note "Preferred cues in sensor order"}
+ {:id :D, :file "resources/ants/v2/model.edn", :line 12, :engine model/model-from-counts, :step 0, :example-value [29/32 1/32 1/32 1/32], :exercised? true, :note "Initial state probabilities"}
+ {:id :E, :file "src/ants/v2/variables.clj", :line 17, :engine trial/recorded-habits, :step 0, :example-value [1 3 1 1], :exercised? true, :note "Habit weights in policy order"}
+ {:id :F, :file "src/ants/v2/demo.clj", :line 86, :engine free-energy/free-energy, :step 1, :example-value 0.5368638911880002, :exercised? true, :note "Free energy of the observed prefix for policy 1"}
+ {:id :G, :file "src/ants/v2/demo.clj", :line 86, :engine efe/expected-free-energies, :step 0, :example-value 1.95021058356092, :exercised? true, :note "Expected free energy for policy 1"}
+ {:id :risk, :file "src/ants/v2/demo.clj", :line 86, :engine efe/step-risk, :step 0, :example-value 1.223709940357367, :exercised? true, :note "Policy 1 mismatch with preferred cues over the horizon"}
+ {:id :ambiguity, :file "src/ants/v2/variables.clj", :line 15, :engine efe/step-ambiguity, :step 0, :example-value 1.09327923107769, :exercised? true, :note "Policy 1 expected cue uncertainty over the horizon"}
+ {:id :novelty, :file "src/ants/v2/variables.clj", :line 18, :engine efe/novelty-from, :step 0, :example-value 0.3667785878741366, :exercised? true, :note "Policy 1 credit for less familiar state and cue pairs"}
+ {:id :policy-posterior, :file "src/ants/v2/demo.clj", :line 86, :engine rollout-record/attach-posterior, :step 1, :example-value [0.1048678748995577 0.8869857251345243 0.007050772790958649 0.001095627174959329], :exercised? true, :note "Policy probabilities in order FF FR RF RR"}
+ {:id :action, :file "src/ants/v2/demo.clj", :line 119, :engine action/select-action, :step 1, :example-value :return, :exercised? true, :note "Second action delivers food"}
+ {:id :precision, :file "src/ants/v2/demo.clj", :line 86, :engine precision/settle-precision, :step 1, :example-value {:beta 14995309/16777216, :gamma 16777216/14995309, :bracket [7321/8192 12815/14336]}, :exercised? true, :note "Settled inverse temperature and its reciprocal"}
+ {:id :learning-counts, :file "src/ants/v2/demo.clj", :line 109, :engine run-record/learned-counts, :step :finish, :example-value {:E1 [3 3.189437893819396]}, :exercised? true, :note "A C D E all changed. Policy 1 habit before and after"}]
