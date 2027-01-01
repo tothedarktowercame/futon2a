@@ -1,11 +1,12 @@
 (ns ants.a1.link
-  "Downward predictions in the identity link from upper reports to lower conditions."
+  "The identity link between upper reports and lower opening conditions."
   (:require [ants.a1.model :as model]
             [ants.a1.world :as world]
             [futon2.aif.generic.belief :as belief]
             [futon2.aif.generic.model :as generic]
             [futon2.aif.generic.rollout-record :as rollout]
-            [futon2.aif.generic.transcendental :as real]))
+            [futon2.aif.generic.transcendental :as real]
+            [futon2.aif.generic.trial :as trial]))
 
 (defn- handoff [index value]
   (cond
@@ -63,3 +64,74 @@
                                    (get-in step [(dec index) :handedDown]))))
               (range (inc stop)))
         {:status :ok})))
+
+(def ^:private fuel 8)
+
+(defn- likelihood [row xi]
+  ;; A point must read its column exactly. For mixtures use the exact
+  ;; midpoint of the engine's outward-rounded exp interval, with fuel 8.
+  (let [active (filter #(pos? (second %)) (map vector row xi))]
+    (cond
+      (some #(zero? (first %)) active) 0
+      (= 1 (count active)) (ffirst active)
+      :else
+      (let [weighted (reduce (fn [total [p weight]]
+                               (let [log (real/ln-interval fuel p)]
+                                 (if (:status log)
+                                   (reduced log)
+                                   (real/add-interval total (real/scale-interval weight log)))))
+                             {:lo 0 :hi 0} active)
+            interval (if (:status weighted) weighted (real/exp-of-interval fuel weighted))]
+        (if (:status interval)
+          interval
+          (/ (+ (:lo interval) (:hi interval)) 2))))))
+
+(defn check-upward
+  "Check both uses of the lower opening estimate, including the learning vector."
+  [lower-record receipt]
+  (let [x (get-in lower-record [:smoothed 0])]
+    (cond
+      (nil? x) {:status :refused :reason :missing-estimate}
+      (not= :soft (:kind receipt)) {:status :refused :reason :missing-soft-receipt}
+      (not= x (:xi receipt)) {:status :refused :reason :xi-mismatch}
+      (not= x (:l receipt)) {:status :refused :reason :learning-vector-mismatch}
+      :else {:status :ok})))
+
+(defn soft-receipt
+  "Read X from a checked lower run. Use the upper likelihood as the identity
+  link's kernel and the same X for perception and learning."
+  [upper {:keys [status record estimate verdict]}]
+  (let [x (get-in record [:smoothed 0])
+        kernel (get-in upper [:model :A])]
+    (cond
+      (not (and (= :ok status) (= :valid (:run verdict) (get-in verdict [:counts :QCountsValid]))))
+      {:status :refused :reason :unchecked-lower-run}
+      (not= estimate x) {:status :refused :reason :estimate-mismatch}
+      (map? (handoff 0 x)) {:status :refused :reason :invalid-estimate}
+      :else
+      (let [values (real/with-ln-interval-cache #(mapv (fn [row] (likelihood row x)) kernel))
+            numbers {:K kernel :xi x :l x :likelihood values}]
+        (if-let [failure (some #(when (map? %) %) values)]
+          (assoc failure :numbers numbers)
+          (generic/received :soft numbers))))))
+
+(defn step-up
+  "Feed one lower estimate into the upper trial. No action is enacted."
+  [upper lower]
+  (let [receipt (soft-receipt upper lower)]
+    (if (:status receipt) receipt (trial/step fuel upper receipt))))
+
+(defn finish-upper
+  "Finish the upper trial and require both verdicts. The engine certifies
+  soft likelihoods at assembly, when the run tolerance is known."
+  [upper]
+  (let [{:keys [record] :as finished} (trial/finish upper)
+        verdict (when record (trial/check-record record))]
+    (cond
+      (:status finished) (assoc finished :receipts (:observations upper))
+      (= :valid (:run verdict) (get-in verdict [:counts :QCountsValid]))
+      (assoc finished :status :ok :verdict verdict)
+      :else
+      {:status :refused :reason (or (:reason verdict) (get-in verdict [:errors 0 :part])
+                                    :invalid-counts-verdict)
+       :verdict verdict :receipts (:rcv record) :delta (:delta record) :n (:n record)})))

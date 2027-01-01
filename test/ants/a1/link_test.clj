@@ -102,3 +102,91 @@
                                             (dissoc (apply assemble args) :handedDown))]
         (is (= {:status :refused :reason :missing-handoff :index 1}
                (link/next-prior turn)))))))
+
+(def lower-counts (:lower model/initial-counts))
+
+(defn- soft-run []
+  ;; Isolated lower runs provide test messages. No upper action is enacted.
+  (loop [state (trial/begin (model/input :upper))
+         priors [(link/first-prior upper)]
+         runs []
+         seeds [42 0 24]]
+    (let [local (lower/run (world/start (first seeds)) lower-counts (peek priors) 0)
+          result (link/step-up state local)
+          next-state (:state result)
+          runs (conj runs local)]
+      (is (= :ok (:status local) (:status result)))
+      (if (next seeds)
+        (recur next-state (conj priors (link/next-prior next-state)) runs (next seeds))
+        {:upper (link/finish-upper next-state) :priors priors :runs runs}))))
+
+(deftest mixed-estimates-are-certified-and-learned
+  (let [{:keys [upper priors runs]} (soft-run)
+        {:keys [record verdict]} upper
+        receipts (:rcv record)
+        first-receipt (first receipts)
+        x (get-in runs [0 :record :smoothed 0])
+        kernel (get-in record [:step 0 :A])]
+    (is (= :ok (:status upper)))
+    (is (= :valid (:run verdict) (get-in verdict [:counts :QCountsValid])))
+    (is (= verdict (trial/check-record record)))
+    (is (= {:status :ok} (link/check-handoffs priors record)))
+    (is (every? #(< 0 % 1) x))
+    (is (= 1 (reduce + x)))
+    (is (= kernel (:K first-receipt)))
+    (doseq [[local receipt] (map vector runs receipts)]
+      (is (= :soft (:kind receipt)))
+      (is (= (:estimate local) (:xi receipt) (:l receipt)))
+      (is (= {:status :ok} (link/check-upward (:record local) receipt)))
+      (is (some? (:logK receipt))))
+    ;; Independent floating-point comparison, absolute tolerance 10^-7.
+    (doseq [[row value] (map vector kernel (:likelihood first-receipt))]
+      (let [expected (Math/exp (reduce + (map #(* (double %1) (Math/log (double %2))) x row)))
+            arithmetic (reduce + (map * x row))]
+        (is (ratio? value))
+        (is (< (abs (- expected (double value))) 1e-7))
+        (is (> (- (double arithmetic) (double value)) 1e-7))))
+    (let [before (get-in record [:wholeCounts :cBefore])
+          expected (mapv + (mapv #(* 255/256 %) before)
+                         (mapv #(* 1/16 %) (apply mapv + (map :estimate runs))))]
+      (is (= expected (get-in record [:wholeCounts :cAfter]))))
+    (doseq [[field reason] [[:xi :xi-mismatch] [:l :learning-vector-mismatch]]]
+      (is (= {:status :refused :reason reason}
+             (link/check-upward (:record (first runs)) (update-in first-receipt [field 0] inc)))))))
+
+(deftest a-point-reads-the-exact-column
+  (let [start (trial/begin (model/input :upper))
+        local (lower/run (world/start 42) lower-counts [1 0 0 0] 0)
+        soft (link/step-up start local)
+        hard (trial/step 8 start (generic/received :said 0))
+        receipt (:received soft)
+        terminal (-> (:state soft) (step 1) (step 3))
+        checked (link/finish-upper terminal)]
+    (is (= :ok (:status soft) (:status hard) (:status checked)))
+    (is (= [1 0 0 0] (:xi receipt) (:l receipt)))
+    (is (= (mapv first (get-in start [:model :A])) (:likelihood receipt)))
+    (is (= (get-in hard [:state :beliefs]) (get-in soft [:state :beliefs])))
+    (is (= :valid (get-in checked [:verdict :run]) (get-in checked [:verdict :counts :QCountsValid])))
+    (is (= {:status :ok} (link/check-upward (:record local) (get-in checked [:record :rcv 0]))))
+    (is (= :unchecked-lower-run (:reason (link/step-up start (assoc local :status :refused)))))
+    (is (= :estimate-mismatch (:reason (link/step-up start (assoc local :estimate [0 1 0 0])))))))
+
+(deftest zero-kernel-entries-are-read-only-at-positive-weight
+  (let [start (trial/begin (model/input :upper))
+        sparse (assoc-in start [:model :A 0] [1 0 0 0])
+        point (lower/run (world/start 42) lower-counts [1 0 0 0] 0)
+        mixed (lower/run (world/start 42) lower-counts (link/first-prior upper) 0)]
+    (is (= 1 (get-in (link/soft-receipt sparse point) [:likelihood 0])))
+    (is (= 0 (get-in (link/soft-receipt sparse mixed) [:likelihood 0])))))
+
+(deftest an-uncertifiable-likelihood-is-refused-with-its-inputs
+  (let [initial (trial/begin (model/input :upper))
+        local (lower/run (world/start 42) lower-counts (link/first-prior upper) 0)
+        altered (assoc-in (link/soft-receipt initial local) [:likelihood 0] 1)
+        first-step (trial/step 8 initial altered)
+        terminal (-> (:state first-step) (step 1) (step 3))
+        refused (link/finish-upper terminal)]
+    (is (= :refused (:status refused)))
+    (is (= :soft-likelihood-log (:reason refused)))
+    (is (= altered (dissoc (first (:receipts refused)) :logK)))
+    (is (nil? (:record refused)))))
