@@ -8,7 +8,7 @@
   <script defer src="board.js"></script>
 </head>
 <body>
-  <main>
+  <main class="ants-board">
     <h1>Ant board</h1>
     <p class="notice">board drawing test: moves here are scripted by the test fixture, not chosen by the ants</p>
     <div class="controls">
@@ -18,11 +18,11 @@
         <option value="invalid">Outside the board</option>
       </select>
       <button id="back" aria-label="Previous round" aria-keyshortcuts="ArrowLeft">←</button>
-      <span id="round"></span>
+      <span id="round" class="round"></span>
       <button id="next" aria-label="Next round" aria-keyshortcuts="ArrowRight">→</button>
     </div>
-    <p id="status" role="status"></p>
-    <div id="board" role="group" aria-label="Ant positions"></div>
+    <p id="status" class="status" role="status"></p>
+    <div id="board" class="board" role="group" aria-label="Ant positions"></div>
   </main>
 </body>
 </html>

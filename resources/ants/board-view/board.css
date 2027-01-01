@@ -1,126 +1,139 @@
-* { box-sizing: border-box }
-:root {
+/* The live ant board. Every rule is scoped under .ants-board so the board can
+   be mounted inside another page (the War Machine supplement) without
+   restyling the host. */
+.ants-board, .ants-board *, .ants-board *::before, .ants-board *::after { box-sizing: border-box }
+.ants-board {
+  display: block;
+  width: min(94%, 1150px); margin: 1.25rem auto 2rem;
   font: 16px/1.4 system-ui, sans-serif;
   color: #242f26;
-  background: #f7f5eb;
   --green: #214e3c;
   --rust: #843818;
 }
-body, h1, p { margin: 0 }
-main { width: min(94%, 900px); margin: 1.25rem auto 2rem }
-h1 { font: 2rem/1.2 Georgia, serif }
-.notice { color: var(--rust); font-size: .92rem; margin: .4rem 0 1rem }
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem }
-button, select {
+.ants-board h1, .ants-board h2, .ants-board h3, .ants-board h4, .ants-board p { margin: 0 }
+.ants-board h1 { font: 2rem/1.2 Georgia, serif }
+.ants-board .notice { color: var(--rust); font-size: .92rem; margin: .4rem 0 1rem }
+.ants-board .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem }
+.ants-board button, .ants-board select {
   font: inherit; color: inherit; background: #fffdf6;
   border: 1px solid #667564; border-radius: .4rem;
   cursor: pointer; min-height: 40px; padding: .3rem .6rem;
 }
-.controls button { min-width: 40px; font-size: 1.25rem }
-button:disabled { color: #566158; cursor: default }
-:focus-visible { outline: 3px solid #963e18; outline-offset: 2px; z-index: 4 }
-#round { min-width: 5rem; text-align: center; font-variant-numeric: tabular-nums }
-#status { font-size: .94rem; font-weight: 600; margin: .65rem 0; overflow-wrap: anywhere }
-#board { position: relative; isolation: isolate; overflow-anchor: none }
-.grid {
+.ants-board .controls button { min-width: 40px; font-size: 1.25rem }
+.ants-board button:disabled { color: #566158; cursor: default }
+.ants-board :focus-visible { outline: 3px solid #963e18; outline-offset: 2px; z-index: 4 }
+.ants-board .round { min-width: 5rem; text-align: center; font-variant-numeric: tabular-nums }
+.ants-board .status { font-size: .94rem; font-weight: 600; margin: .65rem 0; overflow-wrap: anywhere }
+.ants-board .board { position: relative; isolation: isolate; overflow-anchor: none }
+.ants-board .grid {
   position: relative;
   background-color: #ede4ca;
   background-image: linear-gradient(to right, #bdb99d 1px, transparent 1px),
                     linear-gradient(to bottom, #bdb99d 1px, transparent 1px);
   outline: 1px solid #bdb99d;
 }
-.site {
+.ants-board .site {
   position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center;
   z-index: 1;
 }
-.nest {
+.ants-board .nest {
   width: 21px; height: 17px; border-radius: 50%;
   background: radial-gradient(ellipse, #392819 0 40%, #8e552b 43% 57%, #c98d4a 60% 70%, transparent 72%);
 }
-.food {
+.ants-board .food {
   background: #ffd87c; color: #4a2d0b; border: 1px solid #985924;
   border-radius: 60% 40% 55% 45%; font: bold 13px/18px system-ui, sans-serif;
   text-align: center; min-width: 19px; padding: 0 3px;
 }
-.mark { font: bold 24px/20px system-ui, sans-serif; color: #772f18 }
-.leader, .dot, .worker { position: absolute; transition: left .42s ease-in-out, top .42s ease-in-out }
-.dot, .leader { pointer-events: none; background: #3e503b }
-.dot { border: 1px solid #fffdf6; border-radius: 50%; width: 8px; height: 8px; translate: -50% -50% }
-.leader { height: 1px; transform-origin: left center; transition-property: left, top, width, transform }
-.worker {
+.ants-board .mark { font: bold 24px/20px system-ui, sans-serif; color: #772f18 }
+.ants-board .leader, .ants-board .dot, .ants-board .worker { position: absolute; transition: left .42s ease-in-out, top .42s ease-in-out }
+.ants-board .dot, .ants-board .leader { pointer-events: none; background: #3e503b }
+.ants-board .dot { border: 1px solid #fffdf6; border-radius: 50%; width: 8px; height: 8px; translate: -50% -50% }
+.ants-board .leader { height: 1px; transform-origin: left center; transition-property: left, top, width, transform }
+.ants-board .worker {
   z-index: 2;
   display: flex; align-items: center; gap: 5px;
   min-height: 28px; padding: 3px 6px; width: max-content; max-width: 100%; font-size: 14px; font-weight: 600;
   color: #26392b; background: #fffdf6; border-color: #778477;
   box-shadow: 0 1px 2px #3c38252b;
 }
-.worker[aria-pressed=true] { color: white; background: var(--green); border-color: var(--green) }
-.worker:focus-visible { z-index: 3 }
-.name { overflow-wrap: anywhere }
-.insect { width: 22px; height: 18px; position: relative; flex: none; transition: transform .42s ease-in-out }
-.insect::before, .insect::after, .legs {
+.ants-board .worker[aria-pressed=true] { color: white; background: var(--green); border-color: var(--green) }
+.ants-board .worker:focus-visible { z-index: 3 }
+.ants-board .name { overflow-wrap: anywhere }
+.ants-board .insect { width: 22px; height: 18px; position: relative; flex: none; transition: transform .42s ease-in-out }
+.ants-board .insect::before, .ants-board .insect::after, .ants-board .legs {
   content: ""; position: absolute; background: currentColor; border-radius: 50%; top: 5px;
 }
-.insect::before { left: 0; width: 9px; height: 8px }
-.insect::after { left: 14px; width: 7px; height: 7px }
-.legs { left: 8px; top: 6px; width: 7px; height: 6px }
-.legs::before, .legs::after {
+.ants-board .insect::before { left: 0; width: 9px; height: 8px }
+.ants-board .insect::after { left: 14px; width: 7px; height: 7px }
+.ants-board .legs { left: 8px; top: 6px; width: 7px; height: 6px }
+.ants-board .legs::before, .ants-board .legs::after {
   content: ""; position: absolute; width: 1.5px; height: 16px; background: currentColor;
   top: -5px; left: 3px; transform: rotate(38deg);
 }
-.legs::after { transform: rotate(-38deg) }
-.crumb { display: none; position: absolute; left: 17px; top: 3px; width: 8px; height: 8px;
+.ants-board .legs::after { transform: rotate(-38deg) }
+.ants-board .crumb { display: none; position: absolute; left: 17px; top: 3px; width: 8px; height: 8px;
   border: 1px solid #663a10; background: #f5ad25; border-radius: 65% 35% 50% 50%; z-index: 1 }
-[data-cargo=true] .crumb { display: block }
+.ants-board [data-cargo=true] .crumb { display: block }
 @media (max-width: 460px) {
-  main { margin-top: .75rem }
-  .controls { gap: .4rem; justify-content: center }
-  .controls select { width: 100%; font-size: .94rem; padding: .3rem }
-  #round { font-size: .9rem; min-width: 4.25rem }
-  .worker { padding: 3px 5px }
+  .ants-board { margin-top: .75rem }
+  .ants-board .controls { gap: .4rem; justify-content: center }
+  .ants-board .controls select { width: 100%; font-size: .94rem; padding: .3rem }
+  .ants-board .round { font-size: .9rem; min-width: 4.25rem }
+  .ants-board .worker { padding: 3px 5px }
 }
 @media (prefers-reduced-motion: reduce) {
-  .leader, .dot, .worker, .insect { transition: none }
+  .ants-board .leader, .ants-board .dot, .ants-board .worker, .ants-board .insect { transition: none }
 }
 
-.checked { width: min(94%, 1150px) }
-.checked header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem }
-.checked a { color: var(--green); font-size: .92rem; text-underline-offset: .2em }
-.rules { margin: .55rem 0 1rem; font-size: .94rem }
-.checked .controls { justify-content: flex-start }
-#run { margin-bottom: .7rem }
-#seed { font: inherit; color: inherit; background: #fffdf6; width: 5.5rem; min-height: 40px;
+.ants-board header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem }
+.ants-board a { color: var(--green); font-size: .92rem; text-underline-offset: .2em }
+.ants-board .rules { margin: .55rem 0 1rem; font-size: .94rem }
+.ants-board .controls { justify-content: flex-start }
+.ants-board .run { margin-bottom: .7rem }
+.ants-board .seed { font: inherit; color: inherit; background: #fffdf6; width: 5.5rem; min-height: 40px;
   padding: .3rem .5rem; border: 1px solid #667564; border-radius: .4rem }
-#new-run { font-size: 1rem }
-#current-seed, #run-message { font-size: .91rem }
-#current-seed { margin-left: .35rem; font-weight: 600 }
-#run-message { color: var(--rust); margin-bottom: .7rem }
-.checked #play { font-size: 1rem; min-width: 5rem }
-.checked #play:enabled { color: white; background: var(--green) }
-#progress { font-size: .91rem; margin-left: .4rem; overflow-wrap: anywhere }
-#timing { margin-top: .6rem; font-size: .91rem; color: var(--green); font-variant-numeric: tabular-nums }
-.worker-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem }
-#worker-time { font-variant-numeric: tabular-nums; color: var(--green) }
-#failures, #outcome { color: var(--rust); font-weight: 600; overflow-wrap: anywhere }
-#failures { margin-top: .6rem }
-.field { display: grid; grid-template-columns: minmax(0, 1fr) 350px; align-items: start; gap: 1.75rem }
-#decision { margin-top: .65rem; font-size: .92rem; min-width: 0 }
-#decision h2 { font: 1.8rem/1.2 Georgia, serif; margin: 0 }
-#decision h3 { font-size: 1rem; margin: 1.2rem 0 .4rem }
-#decision p { margin: .45rem 0 }
-#source, #precision { font-size: .87rem; color: #485548 }
-#decision table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
-#decision th, #decision td { padding: .5rem .3rem; text-align: right; border-bottom: 1px solid #c8caba }
-#decision th:first-child { text-align: left }
-#decision tbody th { font-weight: 500 }
-#decision tr[aria-current] { color: #fff; background: var(--green); font-weight: 600 }
-#checks { display: grid; grid-template-columns: 1fr 1fr; margin: 0; gap: .45rem }
-#checks dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere }
+.ants-board .new-run { font-size: 1rem }
+.ants-board .current-seed, .ants-board .run-message { font-size: .91rem }
+.ants-board .current-seed { margin-left: .35rem; font-weight: 600 }
+.ants-board .run-message { color: var(--rust); margin-bottom: .7rem }
+.ants-board .play { font-size: 1rem; min-width: 5rem }
+.ants-board .play:enabled { color: white; background: var(--green) }
+.ants-board .progress { font-size: .91rem; margin-left: .4rem; overflow-wrap: anywhere }
+.ants-board .timing { margin-top: .6rem; font-size: .91rem; color: var(--green); font-variant-numeric: tabular-nums }
+.ants-board .worker-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem }
+.ants-board .worker-time { font-variant-numeric: tabular-nums; color: var(--green) }
+.ants-board .failures, .ants-board .outcome { color: var(--rust); font-weight: 600; overflow-wrap: anywhere }
+.ants-board .failures { margin-top: .6rem }
+.ants-board .field { display: grid; grid-template-columns: minmax(0, 1fr) 350px; align-items: start; gap: 1.75rem }
+.ants-board .decision { margin-top: .65rem; font-size: .92rem; min-width: 0 }
+.ants-board .decision h2 { font: 1.8rem/1.2 Georgia, serif; margin: 0 }
+.ants-board .decision h3 { font-size: 1rem; margin: 1.2rem 0 .4rem }
+.ants-board .decision h4 { display: inline; font-size: .94rem; margin: 0 }
+.ants-board .decision p { margin: .45rem 0 }
+.ants-board .source, .ants-board .precision { font-size: .87rem; color: #485548 }
+.ants-board .decision table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+.ants-board .decision th, .ants-board .decision td { padding: .5rem .3rem; text-align: right; border-bottom: 1px solid #c8caba }
+.ants-board .decision th:first-child { text-align: left }
+.ants-board .decision tbody th { font-weight: 500 }
+.ants-board .decision tr[aria-current] { color: #fff; background: var(--green); font-weight: 600 }
+.ants-board .checks { display: grid; grid-template-columns: 1fr 1fr; margin: 0; gap: .45rem }
+.ants-board .checks dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere }
+.ants-board .explain { font-weight: 600; color: var(--green) }
+.ants-board .var-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem }
+.ants-board .var-section h3 { margin: .8rem 0 .3rem }
+.ants-board table.dist th { font-weight: 500 }
+.ants-board table.vars { margin-top: .6rem }
+.ants-board table.vars th a, .ants-board .var-section a { font-weight: 600 }
+.ants-board ul.changed { margin: .3rem 0; padding-left: 1.1rem }
+.ants-board .unchanged { color: #485548; font-size: .87rem }
+.ants-board .rates .rate { margin-right: .6rem; font-variant-numeric: tabular-nums }
+.ants-board .beta { margin-top: .6rem; font-variant-numeric: tabular-nums }
 @media (max-width: 920px) {
-  .checked { max-width: 720px }
-  .field { grid-template-columns: minmax(0, 1fr); gap: .6rem }
+  .ants-board { max-width: 720px }
+  .ants-board .field { grid-template-columns: minmax(0, 1fr); gap: .6rem }
 }
 @media (max-width: 640px) {
-  #progress { width: 100%; margin-left: 0 }
-  #decision th, #decision td { padding: .4rem .2rem }
+  .ants-board .progress { width: 100%; margin-left: 0 }
+  .ants-board .decision th, .ants-board .decision td { padding: .4rem .2rem }
 }

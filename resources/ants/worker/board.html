@@ -8,52 +8,11 @@
   <script defer src="board.js"></script>
 </head>
 <body>
-  <main class="checked">
-    <header>
-      <h1>Six ants</h1>
-      <a href="./">Alice on two tiles</a>
-    </header>
-    <p class="rules">The Clojure engine <span id="engine"></span> on the server computes each ant’s choice in a checked trial. All ants sense the board at round start, before any new marks. The world applies moves in roster order, moves explorers along their heading, marks loaded returns and fades marks each round.</p>
-    <form id="run" class="controls">
-      <label for="seed">Seed</label>
-      <input id="seed" type="number" step="1" required>
-      <button id="new-run" type="submit" disabled>New run</button>
-      <span id="current-seed"></span>
-    </form>
-    <p id="run-message" role="status" hidden></p>
-    <div class="controls">
-      <button id="back" aria-label="Previous round" aria-keyshortcuts="ArrowLeft" disabled>←</button>
-      <span id="round">Round —</span>
-      <button id="next" aria-label="Next round" aria-keyshortcuts="ArrowRight" disabled>→</button>
-      <button id="play" disabled>Play</button>
-      <span id="progress" role="status">The ants are computing their first round.</span>
-    </div>
-    <p id="timing" hidden></p>
-    <p id="failures" role="status" hidden></p>
-    <div class="field">
-      <section aria-label="Board">
-        <p id="status" role="status"></p>
-        <div id="board" role="group" aria-label="Ant positions" hidden></div>
-      </section>
-      <section id="decision" aria-labelledby="worker-name" hidden>
-        <div class="worker-heading">
-          <h2 id="worker-name"></h2>
-          <span id="worker-time"></span>
-        </div>
-        <p id="cue"></p>
-        <p id="outcome"></p>
-        <div id="scores">
-          <p id="source"></p>
-          <table>
-            <thead><tr><th>Policy</th><th>G</th><th>Posterior</th></tr></thead>
-            <tbody id="policies"></tbody>
-          </table>
-          <p id="precision"></p>
-        </div>
-        <h3>Checks</h3>
-        <dl id="checks"></dl>
-      </section>
-    </div>
-  </main>
+  <main id="ants-board"></main>
+  <script>
+    addEventListener("DOMContentLoaded", function () {
+      ants.worker.board_live.mount(document.getElementById("ants-board"), "");
+    });
+  </script>
 </body>
 </html>
