@@ -5,6 +5,8 @@
             [ants.v2.demo :as demo]
             [clojure.test :refer [deftest is testing]]
             [futon2.aif.generic.model :as generic]
+            [futon2.aif.generic.run-record :as run-record]
+            [futon2.aif.generic.transcendental :as real]
             [futon2.aif.generic.trial :as trial]))
 
 (deftest local-model-is-normalized
@@ -91,6 +93,31 @@
           (is (= 8 (get-in refusal [:world :stocks [6 3]])))
           (is (= [5 3] (get-in refusal [:world :workers :anna :at])))
           (is (nil? (:event refusal))))))))
+
+(deftest cached-production-keeps-record-checks-independent
+  (let [board (world/board 1)
+        cache #'real/*ln-interval-cache*
+        producer (atom nil)
+        checks (atom [])
+        finish trial/finish
+        check run-record/check-run-valid]
+    (with-redefs [trial/finish (fn [state]
+                                 (reset! producer @cache)
+                                 (finish state))
+                  run-record/check-run-valid (fn [record]
+                                               (swap! checks conj @cache)
+                                               (check record))]
+      (let [move (turn/move board :alice model/initial-counts)
+            changed (assoc-in move [:record :step 0 :action] 0)]
+        (is (= :ok (:status move)))
+        (is (some? @producer))
+        (is (nil? @cache))
+        (reset! checks [])
+        (let [refusal (turn/apply-move board :alice changed)]
+          (is (= :refused (:status refusal)))
+          (is (identical? board (:world refusal)))
+          (is (seq @checks))
+          (is (every? #(and (some? %) (not (identical? @producer %))) @checks)))))))
 
 (deftest stale-cue-refuses-publication
   (let [board (world/board 1)

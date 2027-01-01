@@ -90,10 +90,9 @@ From a clean futon2a checkout on Linux, use a JDK and the Clojure CLI with
 Clojure ≥ 1.11 (the engine uses `abs`). Tested with OpenJDK 21.0.12.1 and
 Clojure 1.11.1, selected by the alias. The first run needs network access to
 GitHub and the normal Clojure Maven repositories. No sibling checkouts are
-needed: `:v2` replaces the v1 dependencies and pins Futon2's `generic/` module
-at `a46c31f3492e4935ff5744f2bd0156caa0f8b37e`. The `:v2` and `:v2-view`
-pins require that commit to be pushed before a fresh checkout can fetch it.
-Until then, put futon2 next to futon2a and use `:v2-dev` as shown below.
+needed. The `:v2` and `:v2-view` aliases pin Futon2's `generic/` module in
+[`deps.edn`](deps.edn). For local development, put futon2 next to futon2a
+and use `:v2-dev` as shown below.
 
 ```sh
 printf '{:seed 42 :horizon 2}\n' > req.edn

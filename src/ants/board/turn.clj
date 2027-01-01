@@ -5,6 +5,7 @@
             [ants.v2.demo :as demo]
             [futon2.aif.generic.carry :as carry]
             [futon2.aif.generic.model :as generic]
+            [futon2.aif.generic.transcendental :as real]
             [futon2.aif.generic.trial :as trial]))
 
 (def ^:private fuel 8)
@@ -38,12 +39,11 @@
             observations (trace cue index after)]
         (if (:status finished)
           (dissoc finished :state)
-          (verify (assoc finished :action action :action-index index
-                         :trace observations :next-cue after)
-                  observations)))
+          (assoc finished :action action :action-index index
+                 :trace observations :next-cue after)))
       (dissoc terminal :state))))
 
-(defn- checked-input [input cue observe-after]
+(defn- produce [input cue observe-after]
   (let [begun (trial/begin input)]
     (if (= :ok (:status begun))
       (let [step (receive begun cue)
@@ -61,11 +61,17 @@
           :else choice))
       begun)))
 
+(defn- check-proposal [result]
+  (if (:record result)
+    (verify result (:trace result))
+    result))
+
 (defn checked-trial
   "Score a hard cue and ask observe-after for the cue after the proposed action.
   The callback must be pure. It receives only the selected action keyword."
   [counts cue observe-after]
-  (checked-input (model/input counts) cue observe-after))
+  (check-proposal
+   (real/with-ln-interval-cache #(produce (model/input counts) cue observe-after))))
 
 (defn apply-move
   "Recheck the proposed move against this worker's current cues and publish only a valid world."
@@ -88,16 +94,17 @@
           :else (assoc checked :ant ant :world candidate :event event :next-cue after))))))
 
 (defn- propose [world ant input]
-  (checked-input input (world/sense world ant)
-                 (fn [action] (world/sense (first (world/act world ant action)) ant))))
+  (produce input (world/sense world ant)
+           (fn [action] (world/sense (first (world/act world ant action)) ant))))
 
 (defn move
   "Run one worker's checked trial without advancing the round or another worker."
   [world ant counts]
-  (apply-move world ant (propose world ant (model/input counts))))
+  (let [proposal (real/with-ln-interval-cache #(propose world ant (model/input counts)))]
+    (apply-move world ant (check-proposal proposal))))
 
-(defn- continue-trial [world ant previous input]
-  (let [result (propose world ant input)
+(defn- continue-trial [world ant previous proposal]
+  (let [result (check-proposal proposal)
         old (get-in previous [:record :step 1 :obs])
         current (world/sense world ant)
         result (cond-> result
@@ -110,6 +117,20 @@
           (apply-move world ant (assoc result :chain chain))
           (assoc chain :world world))))))
 
+(defn- propose-successor [world ant previous prepared]
+  (let [{:keys [status input] :as successor} (model/successor previous)]
+    (cond
+      (not= :ok status) successor
+      (not= ant (:ant previous))
+      {:status :refused :reason :worker-mismatch}
+      (and (some? prepared) (not= (:counts input) (:counts prepared)))
+      {:status :refused :reason :carry-count-mismatch}
+      (and (some? prepared) (not= (:novelty input) (:novelty prepared)))
+      {:status :refused :reason :carry-novelty-mismatch}
+      (and (some? prepared) (not= input prepared))
+      {:status :refused :reason :carry-input-mismatch}
+      :else (propose world ant input))))
+
 (defn advance
   "Continue the same worker's checked move without ticking the world.
   A changed cue is a new observation, not a break in count continuity.
@@ -117,15 +138,8 @@
   ([world ant previous]
    (advance world ant previous nil))
   ([world ant previous prepared]
-   (let [{:keys [status input] :as successor} (model/successor previous)]
-     (cond
-       (not= :ok status) (assoc successor :world world)
-       (not= ant (:ant previous))
-       {:status :refused :reason :worker-mismatch :world world}
-       (and (some? prepared) (not= (:counts input) (:counts prepared)))
-       {:status :refused :reason :carry-count-mismatch :world world}
-       (and (some? prepared) (not= (:novelty input) (:novelty prepared)))
-       {:status :refused :reason :carry-novelty-mismatch :world world}
-       (and (some? prepared) (not= input prepared))
-       {:status :refused :reason :carry-input-mismatch :world world}
-       :else (continue-trial world ant previous input)))))
+   (let [proposal (real/with-ln-interval-cache
+                   #(propose-successor world ant previous prepared))]
+     (if (:record proposal)
+       (continue-trial world ant previous proposal)
+       (assoc proposal :world world)))))
