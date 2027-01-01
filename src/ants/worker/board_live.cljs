@@ -4,9 +4,37 @@
   itself under the .ants-board class, and dispatches \"ants:turn\" and
   \"ants:variable\" CustomEvents from the root. Nothing runs at load."
   (:require [ants.worker.board-playback :as playback]
+            [ants.worker.board-sparklines :as spark]
             [ants.worker.board-tutorial :as tutorial]
             [ants.worker.board-ui :as board]
             [clojure.string :as str]))
+
+(def ^:private policy-actions
+  "The feed's policy order (futon2/board world/action-order)."
+  ["exploit" "explore" "follow" "return"])
+
+(def ^:private policy-palette ["#963e18" "#3e503b" "#2d5f8a" "#8a6d2d"])
+
+(def ^:private ant-palette ["#963e18" "#3e503b" "#2d5f8a" "#8a6d2d" "#7a3e6e" "#4d6e2d"])
+
+(defn- policy-quantity? [quantity]
+  (contains? #{"G" "Q(π)"} quantity))
+
+(defn- runs
+  "The contiguous runs of non-gap values in a series, in order."
+  [series]
+  (->> series
+       (partition-by #(some? (:value %)))
+       (filter #(some? (:value (first %))))))
+
+(defn- svg-el
+  "An SVG-namespaced element with ATTRS (keywords or strings) set."
+  [tag attrs & [text]]
+  (let [el (.createElementNS js/document "http://www.w3.org/2000/svg" tag)]
+    (doseq [[k v] attrs]
+      (.setAttribute el (name k) (str v)))
+    (when (some? text) (set! (.-textContent el) text))
+    el))
 
 (def ^:private skeleton
   (str "<header><h1>Six ants</h1><a class=\"notebook\">Alice on two tiles</a></header>"
@@ -35,6 +63,7 @@
        "<div class=\"worker-heading\"><h2 class=\"worker-name\"></h2><span class=\"worker-time\"></span></div>"
        "<p class=\"cue\"></p><p class=\"outcome\"></p>"
        "<div class=\"variables\"></div>"
+       "<div class=\"plot\" hidden></div>"
        "<div class=\"scores\"><p class=\"source\"></p>"
        "<table><thead><tr><th>Policy</th><th>G</th><th>Posterior</th></tr></thead>"
        "<tbody class=\"policies\"></tbody></table><p class=\"precision\"></p></div>"
@@ -63,6 +92,7 @@
   (let [el (fn [class] (.querySelector root (str "." class)))
         state (atom {:feed {} :index 0 :playing true})
         timer (atom nil)
+        plot (atom nil)
         draw! (board/mount! (el "board") (el "status"))
         text! (fn [class text] (set! (.-textContent (el class)) text))
         hide! (fn [class hidden] (set! (.-hidden (el class)) hidden))
@@ -86,7 +116,8 @@
                      a))
         heading! (fn [parent label]
                    (let [h (node parent "h4" nil nil)]
-                     (.appendChild h (var-link label))))
+                     (.appendChild h (var-link label))
+                     h))
         dist! (fn [parent rows] ; [{:name :value}]
                 (let [table (node parent "table" "dist" nil)]
                   (doseq [{:keys [name value]} rows]
@@ -108,7 +139,119 @@
                    (.appendChild line (.createTextNode js/document ": "))
                    (doseq [[letter value] rates]
                      (node line "span" "rate" (str letter " " (number value))))))
-        variables! (fn [parent {:keys [variables]}]
+        shown (fn [] (vec (take (inc (:index @state)) (get-in @state [:feed :rounds]))))
+        chosen (fn [rounds name]
+                 (get-in (first (filter #(= name (:name %)) (:workers (peek rounds))))
+                         [:variables :u]))
+        chart (fn [lines {:keys [w h px py marker axes]}]
+                (let [series-list (map :series lines)
+                      [lo hi] (or (spark/extent series-list) [0 1])
+                      span (max 1.0e-9 (- hi lo))
+                      rounds-seen (mapcat #(map :round %) series-list)
+                      r0 (reduce min rounds-seen)
+                      r1 (reduce max rounds-seen)
+                      rspan (max 1 (- r1 r0))
+                      x (fn [round] (+ px (* (- w (* 2 px)) (/ (- round r0) rspan))))
+                      y (fn [v] (+ py (* (- h (* 2 py)) (- 1 (/ (- v lo) span)))))
+                      root (svg-el "svg" {:viewBox (str "0 0 " w " " h)
+                                          :width w :height h :class "sparkline"})]
+                  (when axes
+                    (.appendChild root (svg-el "line" {:x1 px :x2 px :y1 py :y2 (- h py) :class "axis"}))
+                    (.appendChild root (svg-el "line" {:x1 px :x2 (- w px) :y1 (- h py) :y2 (- h py) :class "axis"}))
+                    (doseq [[tx ty text anchor] [[px (- py 8) (number hi) "start"]
+                                                 [px (- h py) (number lo) "start"]
+                                                 [px (- h 6) (str "Round " r0) "start"]
+                                                 [(- w px) (- h 6) (str "Round " r1) "end"]]]
+                      (.appendChild root (svg-el "text" {:x tx :y ty :text-anchor anchor} text))))
+                  (doseq [{:keys [series color width]} lines]
+                    (doseq [run (runs series)]
+                      (if (= 1 (count run))
+                        (let [{:keys [round value]} (first run)]
+                          (.appendChild root (svg-el "circle" {:cx (x round) :cy (y value)
+                                                               :r 1.8 :fill color})))
+                        (.appendChild root (svg-el "polyline"
+                                                   {:points (str/join " " (map (fn [{:keys [round value]}]
+                                                                                 (str (x round) "," (y value)))
+                                                                               run))
+                                                    :fill "none" :stroke color
+                                                    :stroke-width width})))))
+                  (when (and marker (<= r0 marker r1))
+                    (.appendChild root (svg-el "line" {:x1 (x marker) :x2 (x marker)
+                                                       :y1 0 :y2 h :class "marker"})))
+                  root))
+        render-plot! (fn render-plot! []
+                       (let [container (el "plot")]
+                         (if-let [{:keys [quantity name scope]} @plot]
+                           (let [rounds (shown)
+                                 policy? (policy-quantity? quantity)
+                                 roster (get-in @state [:feed :roster])
+                                 lines (if policy?
+                                         (if (= scope :all)
+                                           (mapv (fn [ant color]
+                                                   (let [action (chosen rounds ant)]
+                                                     {:series (spark/series [quantity action] rounds ant)
+                                                      :color color :width 1.2
+                                                      :label (str ant " · " (or action "no choice"))}))
+                                                 roster ant-palette)
+                                           (mapv (fn [action color]
+                                                   {:series (spark/series [quantity action] rounds name)
+                                                    :color color
+                                                    :width (if (= action (chosen rounds name)) 2.2 1.0)
+                                                    :label action})
+                                                 policy-actions policy-palette))
+                                         (if (= scope :all)
+                                           (mapv (fn [ant color]
+                                                   {:series (spark/series quantity rounds ant)
+                                                    :color color :width 1.2 :label ant})
+                                                 roster ant-palette)
+                                           [{:series (spark/series quantity rounds name)
+                                             :color "#3e503b" :width 2.0
+                                             :label (str name " · " quantity)}]))]
+                             (.replaceChildren container)
+                             (hide! "plot" false)
+                             (let [head (node container "div" "plot-head" nil)]
+                               (node head "h3" nil
+                                     (str quantity (cond policy?
+                                                         (if (= scope :all) " of each ant’s chosen action"
+                                                             " by policy")
+                                                         (= scope :all) " · all six ants"
+                                                         :else "")))
+                               (let [toggle (node head "button" "plot-toggle"
+                                                  (if (= scope :all) "This ant" "All six ants"))]
+                                 (.addEventListener toggle "click"
+                                   (fn []
+                                     (swap! plot update :scope #(if (= % :all) :one :all))
+                                     (render-plot!))))
+                               (let [close (node head "button" "plot-close" "×")]
+                                 (.setAttribute close "aria-label" "Close plot")
+                                 (.addEventListener close "click"
+                                   (fn [] (reset! plot nil) (render-plot!)))))
+                             (.appendChild container
+                                           (chart lines {:w 480 :h 160 :px 34 :py 18
+                                                         :axes true :marker (:revision (current))}))
+                             (let [legend (node container "p" "plot-legend" nil)]
+                               (doseq [{:keys [label color]} lines]
+                                 (let [key (node legend "span" "plot-key" label)]
+                                   (set! (.. key -style -color) color)))))
+                           (hide! "plot" true))))
+        sparkline! (fn [quantity name]
+                     (let [rounds (shown)
+                           lines (if (policy-quantity? quantity)
+                                   (mapv (fn [action color]
+                                           {:series (spark/series [quantity action] rounds name)
+                                            :color color
+                                            :width (if (= action (chosen rounds name)) 1.8 0.8)})
+                                         policy-actions policy-palette)
+                                   [{:series (spark/series quantity rounds name)
+                                     :color "#3e503b" :width 1.1}])
+                           el (chart lines {:w 80 :h 18 :px 3 :py 3
+                                            :marker (:revision (current))})]
+                       (.addEventListener el "click"
+                         (fn []
+                           (reset! plot {:quantity quantity :name name :scope :one})
+                           (render-plot!)))
+                       el))
+        variables! (fn [parent {:keys [variables] :as worker}]
                      (.replaceChildren parent)
                      (node parent "p" "explain" (tutorial/explain variables (rounded)))
                      (let [grid (node parent "div" "var-grid" nil)
@@ -124,12 +267,14 @@
                        (node sensed "p" nil (str (get-in variables [:o :name]) "."))
                        (heading! sensed "A")
                        (dist! sensed (:A variables))
-                       (heading! belief "Q(s)")
+                       (let [h (heading! belief "Q(s)")]
+                         (.appendChild h (sparkline! "Q(s)" (:name worker))))
                        (dist! belief (get variables (keyword "Q(s)")))
                        (doseq [label ["C" "D" "E"]]
                          (heading! priors label)
                          (dist! priors (get variables (keyword label))))
-                       (heading! learning "a")
+                       (let [h (heading! learning "a")]
+                         (.appendChild h (sparkline! "a" (:name worker))))
                        (let [cells (get-in variables [:a :changed])]
                          (if (seq cells)
                            (let [list (node learning "ul" "changed" nil)]
@@ -138,7 +283,8 @@
                                      (str state " · " cue ": " (number before) " → " (number after)))))
                            (node learning "p" "unchanged" "No counts changed this turn.")))
                        (doseq [label ["c" "d" "e"]]
-                         (heading! learning label)
+                         (let [h (heading! learning label)]
+                           (.appendChild h (sparkline! label (:name worker))))
                          (changed! learning (get variables (keyword label))))
                        (rates! learning "η" (:η variables))
                        (rates! learning "ω" (:ω variables)))
@@ -146,12 +292,15 @@
                        (.appendChild precision (var-link "β"))
                        (.appendChild precision (.createTextNode js/document (str " " (number (:β variables)) " · ")))
                        (.appendChild precision (var-link "γ"))
-                       (.appendChild precision (.createTextNode js/document (str " " (number (:γ variables))))))
+                       (.appendChild precision (.createTextNode js/document (str " " (number (:γ variables)))))
+                       (.appendChild precision (sparkline! "β" (:name worker))))
                      (let [table (node parent "table" "vars" nil)
                            head (node table "tr" nil nil)]
                        (.appendChild head (var-link "u"))
                        (doseq [label ["F" "G" "G.risk" "G.ambiguity" "G.novelty" "Q(π)"]]
-                         (.appendChild head (var-link label)))
+                         (.appendChild head (var-link label))
+                         (when (policy-quantity? label)
+                           (.appendChild head (sparkline! label (:name worker)))))
                        (doseq [policy (:policies variables)]
                          (let [row (node table "tr" nil nil)
                                chosen? (= (:action policy) (:u variables))]
@@ -199,7 +348,8 @@
                       (doseq [[key label] [[:record "Record"] [:counts "Counts"] [:completion "Completion"] [:seam "Seam"]]]
                         (node list "dt" nil label)
                         (node list "dd" nil (or (get checks key) (if (and (= key :seam) (= revision 1))
-                                                                   "First turn" "Not checked"))))))]
+                                                                   "First turn" "Not checked")))))
+                    (render-plot!))]
     (.setAttribute (el "notebook") "href" (if (str/blank? base) "./" base))
     (letfn [(timing! []
               (when-let [{:keys [computed-at compute-ms revision workers]} (current)]

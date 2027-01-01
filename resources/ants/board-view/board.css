@@ -129,6 +129,15 @@
 .ants-board .unchanged { color: #485548; font-size: .87rem }
 .ants-board .rates .rate { margin-right: .6rem; font-variant-numeric: tabular-nums }
 .ants-board .beta { margin-top: .6rem; font-variant-numeric: tabular-nums }
+.ants-board .sparkline { vertical-align: middle; margin-left: .4rem; cursor: pointer }
+.ants-board .sparkline:hover { outline: 1px solid #963e18 }
+.ants-board .sparkline .axis { stroke: #566158; stroke-width: 1 }
+.ants-board .sparkline .marker { stroke: #963e18; stroke-width: .7; stroke-dasharray: 2 2 }
+.ants-board .sparkline text { font: 10px system-ui, sans-serif; fill: #3e503b }
+.ants-board .plot { margin: .7rem 0 }
+.ants-board .plot-head { display: flex; align-items: center; gap: .5rem }
+.ants-board .plot-head h3 { margin-right: auto }
+.ants-board .plot-legend { display: flex; flex-wrap: wrap; gap: .8rem; font-size: .8rem }
 @media (max-width: 920px) {
   .ants-board { max-width: 720px }
   .ants-board .field { grid-template-columns: minmax(0, 1fr); gap: .6rem }
