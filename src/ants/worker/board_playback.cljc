@@ -7,6 +7,17 @@
   (str (get ["Home" "Open ground" "Food" "Trail"] (mod cue 4))
        (if (< cue 4) " · Empty" " · Carrying food")))
 
+(defn round-state [{:keys [done computed]} revision playing]
+  (if (and playing (not done) (= revision computed))
+    (str "live: waiting for round " (inc revision))
+    "stored round from this run"))
+
+(defn trial-count [workers]
+  (let [checked (count (filter #(= "ok" (:status %)) workers))]
+    (if (= checked (count workers) 6)
+      "six checked trials"
+      (str checked " of " (count workers) " trials checked"))))
+
 (defn- scores? [policies]
   (and (vector? policies)
        (= ["exploit" "explore" "follow" "return"] (mapv :action policies))
@@ -14,8 +25,9 @@
                  (and (number? G) (number? posterior) (<= 0 posterior 1)))
                policies)))
 
-(defn- worker? [ant {:keys [name cue cue-changed status reason action policies policy-source checks]}]
+(defn- worker? [ant {:keys [name cue cue-changed status reason action policies policy-source checks ms]}]
   (and (= name (:name ant)) (= action (:action ant))
+       (or (nil? ms) (nat-int? ms))
        (integer? cue) (<= 0 cue 7) (boolean? cue-changed)
        (map? checks)
        (every? #(contains? checks %) [:record :counts :completion :seam])
@@ -32,8 +44,10 @@
                 "record" (scores? policies)
                 false)))))
 
-(defn- valid-round? [revision roster size {:keys [frame workers] :as row}]
+(defn- valid-round? [revision roster size {:keys [frame workers computed-at compute-ms] :as row}]
   (and (= revision (:revision row) (:round frame))
+       (string? computed-at) (re-matches #"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z" computed-at)
+       (nat-int? compute-ms)
        (view/valid? frame) (= size [(:width frame) (:height frame)])
        (vector? workers) (= roster (mapv :name workers) (mapv :name (:ants frame)))
        (every? true? (map worker? (:ants frame) workers))))
@@ -49,8 +63,9 @@
                (or (nil? (:stop-reason page)) (string? (:stop-reason page)))
                (or (seq rounds) (= received computed))
                (or (empty? previous)
-                   (= (select-keys previous [:seed :size :roster :rounded :cap])
-                      (select-keys page [:seed :size :roster :rounded :cap])))
+                   (= (select-keys previous [:seed :size :roster :rounded :cap :engine])
+                      (select-keys page [:seed :size :roster :rounded :cap :engine])))
+               (or (nil? (:started-at previous)) (= (:started-at previous) (:started-at page)))
                (every? true? (map-indexed #(valid-round? (+ received 1 %1) roster size %2) rounds)))
       (assoc page :rounds (into (vec (:rounds previous)) rounds)))))
 

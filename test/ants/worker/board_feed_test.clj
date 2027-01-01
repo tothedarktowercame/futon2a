@@ -9,7 +9,8 @@
             [clojure.test :refer [deftest is]])
   (:import [java.nio.charset StandardCharsets]
            [java.security MessageDigest]
-           [java.util HexFormat]))
+           [java.util HexFormat]
+           [java.time Instant]))
 
 (defn- read-feed [board query]
   (let [[status body] (feed/response board query)]
@@ -17,9 +18,23 @@
     (json/read-str body :key-fn keyword)))
 
 (deftest checked-rounds-are-published-in-order
-  (let [board (feed/create 3)]
-    (feed/produce! board)
-    (let [{:keys [seed size roster computed cap done rounded rounds release-rule]} (read-feed board "from=1")]
+  (let [clock (atom 0)
+        start (Instant/parse "2027-01-01T10:00:00Z")
+        board (feed/create 3 {:nano-time #(* 1000000 @clock)
+                              :now #(.plusMillis start @clock)})
+        run round/run-round]
+    (with-redefs [round/run-round (fn [world workers]
+                                    (let [result (run world workers)]
+                                      (swap! clock + (nth [2300 8100 7900] (:round world)))
+                                      result))]
+      (feed/produce! board))
+    (let [{:keys [seed size roster computed cap done rounded rounds release-rule
+                  engine started-at]} (read-feed board "from=1")]
+      (is (= (str start) started-at))
+      (is (re-matches #"[0-9a-f]{9}" engine))
+      (is (= [2300 8100 7900] (mapv :compute-ms rounds)))
+      (is (= (mapv #(str (.plusMillis start %)) [2300 10400 18300])
+             (mapv :computed-at rounds)))
       (is (= 42 seed))
       (is (= [15 15] size))
       (is (= ["Alice" "Anna" "Amelia" "Ava" "Aurora" "Abigail"] roster))
@@ -33,6 +48,7 @@
         (is (= revision (:round frame)))
         (is (= roster (mapv :name workers)))
         (doseq [[worker ant] (map vector workers (:ants frame))]
+          (is (nat-int? (:ms worker)))
           (is (= "ok" (:status worker)))
           (is (= "record" (:policy-source worker)))
           (is (= (:action ant) (:action worker)))
@@ -55,6 +71,10 @@
         (is (playback/finished? (playback/accept {} page)))
         (is (nil? (playback/accept {} (read-feed board "from=2"))))
         (is (nil? (playback/accept {} (assoc-in page [:rounds 1 :frame :ants 0 :cell] [15 7]))))
+        (is (nil? (playback/accept {} (assoc-in page [:rounds 1 :compute-ms] -1))))
+        (is (nil? (playback/accept {} (assoc-in page [:rounds 1 :workers 0 :ms] -1))))
+        (is (nil? (playback/accept {} (assoc-in page [:rounds 1 :workers] 6))))
+        (is (nil? (playback/accept {} (update-in page [:rounds 1] dissoc :computed-at))))
         (is (nil? (playback/accept {} (assoc-in page [:rounds 0 :workers 0 :action] "follow"))))
         (is (nil? (playback/accept {} (assoc-in page [:rounds 0 :workers 0 :checks :record] "invalid")))))
       (is (= (subvec rounds 1) (:rounds (read-feed board "from=2"))))
@@ -83,6 +103,9 @@
       (is (nil? (get-in amelia [:checks :record])))
       (is (nil? (:action amelia)))
       (is (= "refused" (:status anna)))
+      (is (nat-int? (:ms anna)))
+      (is (nat-int? (:ms amelia)))
+      (is (= "5 of 6 trials checked" (playback/trial-count (:workers first-round))))
       (is (= "not-finish-result" (:reason anna)))
       (is (nil? (:policies anna)))
       (is (= 1 (:cue anna)))
@@ -142,6 +165,13 @@
     (is (= 405 (first (server/route method "/board/rounds" "from=1")))))
   (doseq [query ["" "from=" "from=-1" "from=1.5" "from=2&from=3" "seed=2" "from=9223372036854775808"]]
     (is (= 400 (first (server/route "GET" "/board/rounds" query))))))
+
+(deftest timing-labels-follow-the-viewed-round
+  (let [feed {:computed 7 :done false}]
+    (is (= "live: waiting for round 8" (playback/round-state feed 7 true)))
+    (is (= "stored round from this run" (playback/round-state feed 6 true)))
+    (is (= "stored round from this run" (playback/round-state (assoc feed :done true) 7 true)))
+    (is (= "stored round from this run" (playback/round-state feed 7 false)))))
 
 (deftest board-assets-and-cues
   (let [[status mime page] (server/route "GET" "/board" nil)]

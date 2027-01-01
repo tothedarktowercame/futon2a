@@ -32,11 +32,13 @@
                    (let [previous (get workers ant)
                          cue (world/sense world ant)
                          old (get-in previous [:record :step 1 :obs])
+                         started (System/nanoTime)
                          move (worker-turn world ant previous)
+                         elapsed (quot (- (System/nanoTime) started) 1000000)
                          outcome (cond-> (assoc (dissoc move :world) :cue cue)
                                    (and (some? old) (not= old cue))
                                    (assoc :cue-change {:old old :new cue}))
-                         round (assoc-in round [:moves ant] outcome)]
+                         round (assoc-in round [:moves ant] (assoc outcome :ms elapsed))]
                      (if (= :ok (:status move))
                        (-> round
                            (assoc :world (:world move))

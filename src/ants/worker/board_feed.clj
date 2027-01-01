@@ -4,12 +4,35 @@
             [ants.board.world :as world]
             [ants.worker.board-view :as view]
             [clojure.data.json :as json]
+            [clojure.edn :as edn]
+            [clojure.java.shell :as shell]
             [clojure.string :as str]
-            [futon2.aif.generic.record-values :as values]))
+            [futon2.aif.generic.record-values :as values])
+  (:import [java.time Instant]))
 
 (def settings
   {:seed 42 :size [15 15] :names [:alice :anna :amelia :ava :aurora :abigail]
    :cap 120 :page-size 20 :rounded 6})
+
+(defn- engine-revision
+  "The worker loads a local dependency. Use the v2 pin only when its
+  generic tree matches that checkout. Never label dirty sources with a SHA."
+  []
+  (try
+    (let [aliases (:aliases (edn/read-string (slurp "deps.edn")))
+          worker (get-in aliases [:worker :replace-deps 'futon2/generic])
+          pin (get-in aliases [:v2 :replace-deps 'futon2/generic :git/sha])
+          root (:local/root worker)
+          git (fn [& args]
+                (let [{:keys [exit out]} (apply shell/sh "git" "-C" root args)]
+                  (when (zero? exit) (str/trim out))))
+          sha (or (:git/sha worker)
+                  (when (and root (= "" (git "status" "--porcelain" "--untracked-files=all" "--" ".")))
+                    (if (and pin (git "diff" "--quiet" pin "--" "."))
+                      pin
+                      (git "log" "-1" "--format=%H" "--" "."))))]
+      (when (and sha (re-matches #"[0-9a-f]{40}" sha)) (subs sha 0 9)))
+    (catch java.io.IOException _ nil)))
 
 (defn- display-number [x]
   (let [scale (Math/pow 10 (:rounded settings))]
@@ -35,7 +58,7 @@
                 :counts (get-in move [:verdict :counts :QCountsValid])
                 :completion (get-in move [:completion :status])
                 :seam (get-in move [:chain :status])}
-        row {:name name :cue (:cue move) :cue-changed (boolean (:cue-change move))
+        row {:name name :ms (:ms move) :cue (:cue move) :cue-changed (boolean (:cue-change move))
              :status (:status move) :reason (:reason move) :action (:action move)
              :policies scores :policy-source (when scores (if step :record :enclosure-midpoints))
              :checks checks}]
@@ -66,15 +89,20 @@
 
 (defn produce!
   "Run the producer synchronously. Only the current world and latest trials cross rounds."
-  [{:keys [state cap]}]
+  [{:keys [state cap nano-time now]}]
   (try
+    (swap! state assoc :started-at (str (now)))
     (loop [board (world/board (:seed settings) (select-keys settings [:size :names]))
            workers {}]
-      (let [result (round/run-round board workers)
+      (let [start (nano-time)
+            result (round/run-round board workers)
+            elapsed (quot (- (nano-time) start) 1000000)
+            completed (str (now))
             projection (project result workers)]
         (if (and projection (= (inc (:round board)) (:revision projection)))
-          (let [last? (= cap (:revision projection))]
-            (swap! state #(-> % (update :rounds conj projection) (assoc :done last?)))
+          (let [last? (= cap (:revision projection))
+                timed (assoc projection :computed-at completed :compute-ms elapsed)]
+            (swap! state #(-> % (update :rounds conj timed) (assoc :done last?)))
             (when-not last?
               (recur (:world result) (:workers result))))
           (stop! state :invalid-round))))
@@ -84,8 +112,11 @@
 (defn create
   "Create an idle feed. The smaller cap is for direct runs in tests."
   ([] (create (:cap settings)))
-  ([cap]
-   (let [feed {:cap cap :state (atom {:rounds [] :done false :stop-reason nil})}]
+  ([cap] (create cap {}))
+  ([cap {:keys [nano-time now] :or {nano-time #(System/nanoTime) now #(Instant/now)}}]
+   (let [feed {:cap cap :nano-time nano-time :now now
+               :state (atom {:rounds [] :done false :stop-reason nil
+                             :engine (engine-revision) :started-at nil})}]
      (assoc feed :producer
             (delay
               (doto (Thread. #(produce! feed) "ants-board-rounds")

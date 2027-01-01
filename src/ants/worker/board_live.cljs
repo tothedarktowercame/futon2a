@@ -16,10 +16,13 @@
 (defn- failure [{:keys [name status reason]}]
   (str name " · " status " · " reason))
 
-(defn- decision! [{:keys [name cue cue-changed action status policies policy-source checks] :as worker}
+(defn- seconds [ms] (str (.toFixed (/ ms 1000) 1) " s"))
+
+(defn- decision! [{:keys [name cue cue-changed action status policies policy-source checks ms] :as worker}
                   revision rounded]
   (hide! "decision" false)
   (text! "worker-name" name)
+  (text! "worker-time" (when (some? ms) (str "Turn · " (seconds ms))))
   (text! "cue" (str "Cue before moving · " (playback/cue-text cue)
                     (cond (= revision 1) " · First turn"
                           cue-changed " · Changed since last turn"
@@ -53,6 +56,14 @@
 (defn- current []
   (get-in @state [:feed :rounds (:index @state)]))
 
+(defn- timing! []
+  (when-let [{:keys [computed-at compute-ms revision workers]} (current)]
+    (let [age (max 0 (quot (- (js/Date.now) (js/Date.parse computed-at)) 1000))]
+      (text! "timing" (str "Computed on the server at " (subs computed-at 11 19) " UTC, "
+                           age " s ago, in " (seconds compute-ms) " (" (playback/trial-count workers) ") · "
+                           (playback/round-state (:feed @state) revision (:playing @state))))
+      (hide! "timing" false))))
+
 (defn- render-round! []
   (when-let [{:keys [revision frame workers]} (current)]
     (let [failures (remove #(= "ok" (:status %)) workers)]
@@ -66,19 +77,20 @@
 
 (defn- controls! []
   (let [{:keys [feed index playing error]} @state
-        {:keys [computed cap done stop-reason]} feed
+        {:keys [computed cap done stop-reason engine]} feed
         finished (and (at-end? @state) (playback/finished? feed))]
     (disable! "back" (zero? index))
     (disable! "next" (at-end? @state))
     (disable! "play" (or finished (nil? (current)) error))
     (text! "play" (if (and playing (not finished)) "Pause" "Play"))
+    (text! "engine" (when engine (str "(" engine ")")))
+    (timing!)
     (text! "progress"
            (str (when cap (str computed " of " cap " computed. "))
                 (cond error error
                       stop-reason (str "Stopped · " stop-reason)
                       done "Complete."
                       (nil? (current)) "The ants are computing their first round."
-                      (and playing (at-end? @state)) "Waiting for the next round."
                       :else "")))))
 
 (declare schedule!)
@@ -88,6 +100,7 @@
   (draw! nil)
   (hide! "decision" true)
   (hide! "failures" true)
+  (hide! "timing" true)
   (text! "round" "Refused")
   (controls!))
 
@@ -147,4 +160,5 @@
       "ArrowLeft" (manual! -1)
       "ArrowRight" (manual! 1)
       nil)))
+(js/setInterval timing! 1000)
 (fetch!)
