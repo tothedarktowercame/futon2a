@@ -138,3 +138,60 @@
   .ants-a1 .policies thead th { font-size: .82rem !important }
   .ants-a1 .policies tr { border-bottom: 1px solid var(--rule) }
 }
+
+.ants-a1 .over-time {
+  margin-top: 1.5rem; border-top: 2px solid #92b39a; padding-top: 1rem;
+}
+.ants-a1 .over-time summary {
+  font: 600 1.5rem/1.3 Georgia, serif; color: var(--forest); cursor: pointer;
+}
+.ants-a1 .plot-intro, .ants-a1 .plot-note {
+  color: var(--muted); font-size: .9rem; margin: .6rem 0;
+}
+.ants-a1 .plot-axis { display: flex; padding: 0 3.33%; margin: .4rem 0; align-items: end }
+.ants-a1 .plot-axis .axis-point {
+  flex: 1 1 0; min-height: 2rem; min-width: 0; padding: 0; border: 0;
+  background: transparent; border-radius: 0; position: relative; color: var(--forest);
+}
+.ants-a1 .plot-axis .axis-point::after {
+  content: ""; display: block; width: 3px; height: .85rem; margin: auto;
+  background: currentColor;
+}
+.ants-a1 .plot-axis .upper { color: var(--rust) }
+.ants-a1 .plot-axis .upper::after { height: 1.6rem }
+.ants-a1 .plot-axis [data-boundary] { border-left: 1px solid #aebdae }
+.ants-a1 .plot-axis [aria-current=step] { background: #e4ecdb; outline: 2px solid var(--ink) }
+.ants-a1 .plot-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem; margin-top: 1rem;
+}
+.ants-a1 .plot {
+  min-width: 0; padding: .8rem .7rem; border: 1px solid var(--rule); border-radius: .65rem;
+  background: white;
+}
+.ants-a1 .plot h3 { margin: 0; font-size: .98rem; line-height: 1.35; position: relative }
+.ants-a1 .plot-range {
+  position: absolute; top: 0; right: 0; font-size: .76rem; font-weight: 400;
+  font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.ants-a1 .plot-caption { display: block; font-size: .88rem; font-weight: 400; color: var(--muted) }
+.ants-a1 .plot svg { width: 100%; height: auto; display: block; margin: .45rem 0 }
+.ants-a1 .plot .round-edge { stroke: #c7d5c9; stroke-width: 1 }
+.ants-a1 .plot .round-label { font: 10px system-ui, sans-serif; fill: #536959 }
+.ants-a1 .plot .plot-tick { stroke-width: 1.5; stroke: var(--forest) }
+.ants-a1 .plot .plot-tick.upper { stroke: var(--rust) }
+.ants-a1 .plot .plot-line { stroke-width: 1.8; stroke-linejoin: round; pointer-events: none }
+.ants-a1 .plot .plot-cursor { stroke: #263a30; stroke-width: 1.3; stroke-dasharray: 3 2; pointer-events: none }
+.ants-a1 .plot .plot-point { cursor: pointer; stroke: white; stroke-width: .8 }
+.ants-a1 .plot .plot-point:hover { stroke: #282f28; stroke-width: 2 }
+.ants-a1 .plot .stop-point { stroke: #262f25; stroke-width: 1.7; fill: #f7dd94 }
+.ants-a1 .plot[data-key=world] .plot-line { stroke-width: 3 }
+.ants-a1 .plot[data-key=world] .plot-point { stroke-width: 0 }
+.ants-a1 .plot-legend { display: grid; gap: .2rem; font-size: .82rem }
+.ants-a1 .plot-key { display: flex; align-items: baseline; gap: .45rem }
+.ants-a1 .plot-key .sample { display: inline-block; flex: 0 0 1.4rem; border-top: 2px solid }
+.ants-a1 .plot-key .sample-1 { border-top-style: dashed }
+.ants-a1 .plot-key .sample-2 { border-top-style: dotted }
+.ants-a1 .plot-key .sample-3 { border-top: 3px double }
+.ants-a1 .plot-key .current-value { font-variant-numeric: tabular-nums; margin-left: auto }
+.ants-a1 .plot-key .series-name { overflow-wrap: normal }

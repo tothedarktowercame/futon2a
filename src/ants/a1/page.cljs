@@ -1,6 +1,7 @@
 (ns ants.a1.page
   "Alice's checked two-level timeline. Mount explicitly in a host element."
-  (:require [ants.worker.board-playback :as playback]
+  (:require [ants.a1.plots :as plots]
+            [ants.worker.board-playback :as playback]
             [ants.worker.board-tutorial :as tutorial]
             [clojure.string :as str]))
 
@@ -75,7 +76,8 @@
           <section class='model'></section>
           <div class='audit'><section class='events'></section><section class='checks'></section></div>
         </section>
-        <section class='failure' hidden></section>"))
+        <section class='failure' hidden></section>
+        <details class='over-time' open hidden><summary>Over time</summary></details>"))
 
 (defn- node [parent tag class text]
   (let [el (.createElement js/document tag)]
@@ -198,7 +200,7 @@
     (doseq [label metrics]
       (link! root (node head "th" nil nil) label))
     (doseq [{:keys [action] :as policy} (:policies variables)]
-      (let [chosen? (and (:u variables) (= (:u variables) (nth (str/split action #" → ") t)))
+      (let [chosen? (plots/supports? t variables policy)
             row (node body "tr" (when chosen? "chosen") nil)
             cell (node row "th" nil action)]
         (when chosen? (node cell "span" "chosen-action" "Chosen action"))
@@ -298,6 +300,7 @@
         state (atom {:rows [] :round 0 :step 0 :playing false})
         poll (atom nil)
         play (atom nil)
+        plot-update (atom nil)
         text! (fn [class text] (set! (.-textContent (el class)) text))
         hide! (fn [class hide] (set! (.-hidden (el class)) hide))
         disable! (fn [class disabled] (set! (.-disabled (el class)) disabled))
@@ -329,6 +332,7 @@
               (show! round step))
             (show! [round index]
               (swap! state assoc :round round :step index)
+              (@plot-update (:rows @state) round index)
               (let [row (current) step (get-in row [:steps index])]
                 (hide! "playback" (nil? row))
                 (hide! "timeline" (nil? step))
@@ -366,7 +370,8 @@
               (let [{:keys [seed started-at rounds reason] status :state} page
                     old @state
                     replaced? (or new? (not= started-at (:started-at old)))
-                    rows (into (if replaced? [] (:rows old)) rounds)]
+                    held (if replaced? [] (:rows old))
+                    rows (if (seq rounds) (into held rounds) held)]
                 (when replaced?
                   (set! (.-value (el "seed")) seed))
                 (swap! state assoc :seed seed :started-at started-at :rows rows
@@ -380,7 +385,7 @@
                   (and (= status "stopped") (seq rounds)) (manual! (dec (count rows)) 0)
                   replaced? (manual! 0 0)
                   (and (empty? (:rows old)) (seq rows)) (show! 0 0)
-                  :else (schedule!))
+                  :else (do (@plot-update rows (:round old) (:step old)) (schedule!)))
                 (when (= status "running")
                   (reset! poll (js/setTimeout #(fetch! nil) 1000)))))
             (fetch! [seed]
@@ -402,6 +407,7 @@
                               (swap! state assoc :pending false :playing false :status "stopped")
                               (text! "progress" "Could not read the live run. Try New run.")
                               (controls!))))))]
+      (reset! plot-update (plots/mount! (el "over-time") world-at #(link! root %1 %2) manual! words))
       (.addEventListener (el "seed-form") "submit"
         (fn [event]
           (.preventDefault event)

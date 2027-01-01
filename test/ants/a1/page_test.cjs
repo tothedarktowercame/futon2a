@@ -116,6 +116,52 @@ test("the mounted timeline preserves every observation and event detail", () => 
   assert.ok(selectors.length > 0 && selectors.every(s => s.startsWith(".ants-a1")));
 }));
 
+test("plots have the same observation axis and point values as the held rows", () => browserTest(async browser => {
+  const page = await open(browser, 1440);
+  const axis = page.locator(".plot-axis .axis-point");
+  await axis.nth(19).waitFor();
+  assert.equal(await axis.count(), 20);
+  const steps = rows.flatMap(row => row.steps);
+  const lower = page.locator('.plot[data-key="Q(s)"][data-level="lower"]');
+  const upper = page.locator('.plot[data-key="Q(s)"][data-level="upper"]');
+  for (const index of [0, 5, 17]) {
+    const chart = steps[index].level === "lower" ? lower : upper;
+    const values = await chart.locator(`.plot-point[data-index="${index}"]`)
+      .evaluateAll(points => points.map(p => +p.dataset.value));
+    assert.deepEqual(values, steps[index].variables["Q(s)"].map(v => v.value));
+  }
+  assert.equal(await lower.locator('.plot-point[data-index="2"]').count(), 0);
+  assert.equal(await upper.locator('.plot-point[data-index="0"]').count(), 0);
+  const value = async (key, index, series = 0) => +(await page.locator(
+    `.plot[data-key="${key}"] .plot-point[data-index="${index}"][data-series="${series}"]`
+  ).getAttribute("data-value"));
+  const first = steps[0].variables;
+  const supporting = first.policies.filter(p => p.action.startsWith(first.u + " → "));
+  assert.equal(await value("Q(π)", 0), supporting.reduce((sum, p) => sum + p["Q(π)"].value, 0));
+  assert.equal(await value("G", 0), supporting.sort((a, b) => b["Q(π)"].value - a["Q(π)"].value)[0].G.value);
+  assert.equal(await value("a", 1), steps[1].variables.a.changed.reduce((sum, cell) => sum + (cell.after - cell.before), 0));
+  assert.equal(await value("world", 19, 1), rows[1].after.store);
+  assert.equal(await page.locator('.plot[data-key="G"] .plot-point[data-index="7"]').count(), 0);
+  const stops = await page.locator('.plot[data-key="stop"] .stop-point')
+    .evaluateAll(points => points.map(p => +p.dataset.index));
+  assert.deepEqual(stops, [1, 4, 6, 10, 14, 18]);
+  const point = lower.locator('.plot-point[data-index="17"][data-series="2"]');
+  await point.click();
+  const turn = await page.evaluate(() => window.turns.at(-1));
+  assert.deepEqual(turn, {seed: 24, round: 2, name: "Alice", ...steps[17]});
+  assert.equal(await axis.nth(17).getAttribute("aria-current"), "step");
+  const cursors = await page.locator(".plot-cursor").evaluateAll(lines => lines.map(e => e.getAttribute("x1")));
+  assert.equal(new Set(cursors).size, 1);
+  assert.equal(cursors.length, await page.locator(".plot").count());
+  assert.equal(await page.locator(".plot svg[aria-label] > title").count(), cursors.length);
+  await page.locator('.plot[data-key="G.information"] a').click();
+  assert.deepEqual(await page.evaluate(() => window.links.at(-1)), {key: "G.information", cancelable: true});
+  assert.equal(await page.locator("[id]").count(), 0);
+  await page.locator(".over-time summary").click();
+  assert.equal(await axis.first().isVisible(), false);
+  assert.equal(await page.locator(".reading").isVisible(), true);
+}));
+
 test("a stopped run exposes the reason without inventing steps", () => browserTest(async browser => {
   const page = await open(browser, 900, true);
   assert.match(await page.locator(".failure").innerText(), /independent check failed/);
@@ -142,12 +188,21 @@ test("supplement layout and standalone screenshots", {skip: !process.env.A1_SUPP
       console.log(width, cells);
       assert.ok(cells.length > 10 && cells.every(([, w, h]) => w > h && h > 0));
       assert.equal(await page.locator(".ants-a1 [id]").count(), 0);
+      await page.locator(".plot-axis .axis-point").nth(19).waitFor();
+      const plots = await page.locator(".plot svg").evaluateAll(svgs => svgs.map(svg => ({
+        width: svg.getBoundingClientRect().width, parent: svg.parentElement.getBoundingClientRect().width
+      })));
+      assert.ok(plots.every(({width, parent}) => width > 260 && width > parent * 0.9));
+      console.log(width, "plot widths", [...new Set(plots.map(p => Math.round(p.width)))]);
     }
     if (process.env.A1_SCREENSHOTS) {
       for (const width of [390, 900, 1440]) {
         const page = await open(browser, width);
         await page.locator(".next-round").waitFor({state: "attached"});
-        await page.waitForFunction(() => window.requests.length === 2);
+        await page.locator(".plot-axis .axis-point").nth(19).waitFor();
+        const columns = await page.locator(".plot-grid").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+        if (width === 390) assert.equal(columns, 1);
+        if (width === 1440) assert.ok(columns === 2 || columns === 3);
         await page.screenshot({path: path.join(process.env.A1_SCREENSHOTS, `alice-${width}.png`), fullPage: true});
       }
     }
