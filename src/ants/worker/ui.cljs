@@ -48,6 +48,16 @@
                   (str/join "   " v))
     :else (str v)))
 
+(defn- link-to-variable! [link key]
+  (set! (.-href link) (str view/supplement "#" key))
+  (when-not (identical? js/window js/window.parent)
+    (.addEventListener link "click"
+      (fn [event]
+        (when-not (or (.-ctrlKey event) (.-metaKey event) (.-shiftKey event) (.-altKey event))
+          (.preventDefault event)
+          (.postMessage js/window.parent #js {:type "ants:variable" :key key}
+                        js/window.location.origin))))))
+
 (defn- create-inspector! []
   (doseq [[group rows] view/groups]
     (append! (element "rows") "h3" "" group)
@@ -63,7 +73,7 @@
         (append! title "span" "meaning" meaning)
         (set! (.-id value) (str "value-" key))
         (set! (.-id full) (str "exact-" key))
-        (set! (.-href link) (str view/supplement "#" key))))))
+        (link-to-variable! link key)))))
 
 (defn- inspect! [values]
   (doseq [id view/ids]
