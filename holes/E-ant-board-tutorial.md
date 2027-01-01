@@ -36,3 +36,11 @@ variables. So:
 
 Live data: the board feed reads the running seed's records, all six ants every
 round. Nothing prepared.
+
+## Status (claude-4, 2027-01-01 17:50 UTC)
+Published and checked live in headless Chromium: the supplement's Ant, live tab
+mounts the board inline; selecting a turn fills each variable's A0 cell and the
+grid's This-turn column; clicking a variable on the board opens its card beside
+the board (wide screens). Commits: futon2a 7ac43af b3ff3df 7a3da06 4ffca13
+(release 4ffca13b3d83); futon2 67580404f 79497940e f1d457d40 ecfea4fc2 and the
+split-view fix. Open: /wip/ants/ is served without gzip (~29 KB per round).
