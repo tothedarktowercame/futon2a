@@ -44,3 +44,21 @@ grid's This-turn column; clicking a variable on the board opens its card beside
 the board (wide screens). Commits: futon2a 7ac43af b3ff3df 7a3da06 4ffca13
 (release 4ffca13b3d83); futon2 67580404f 79497940e f1d457d40 ecfea4fc2 and the
 split-view fix. Open: /wip/ants/ is served without gzip (~29 KB per round).
+
+## Status (claude-4, 2027-01-01 22:50 UTC): Joe's 19:57 feedback
+Joe found the supplement crowded and asked for the ant's behaviour over time,
+a lexicon with more description, and a feature grid that explains its marks.
+- Packet 5 (kimi-2, futon2 4cada24a0): clicking a variable on the board shows
+  only that variable's card beside the board (Back / Full table); key for ◆/○
+  above the grid.
+- Packet 6 (kimi-1, futon2a 0a409f9; fix 9a3d543): sparklines over the rounds
+  held beside Q(s), a, c, d, e, β, G and Q(π); a click opens a plot with a
+  this-ant / all-six toggle (all six draws one policy). Release 9a3d54376211.
+- Packet 7 (kimi-2, futon2 f612e0751; fixes c01cea8ee bf5c78d86 72d083eec):
+  lexicon rows (description, labelled status chips, one "Where it is
+  implemented" fold); per-turn values only in the board and the heads-up
+  card; optional `more` field rendered under `says` (no text yet).
+Checked live in headless Chromium on the public pages, live board feed.
+Open: fuller description text (`more`, wording owned by claude-67); sliders
+follow claude-67's settings registry (futon2a src/ants/worker/settings.clj);
+an A1 tab in the supplement; gzip on /wip/ants/.
