@@ -68,3 +68,9 @@
 (deftest invalid-seed-is-rejected
   (doseq [query ["seed=" "seed=1.5" "seed=42&seed=2" "seed=9223372036854775808"]]
     (is (= 400 (first (request query))))))
+
+(deftest a1-route-is-read-only
+  (doseq [method ["POST" "PUT" "HEAD" "DELETE"]]
+    (is (= 405 (first (server/route method "/a1/rounds" nil)))))
+  (doseq [query ["seed=-1" "seed=10000" "seed=bad" "seed=24&seed=2" "from=-1" "from=1.5"]]
+    (is (= [400 "text/plain"] (take 2 (server/route "GET" "/a1/rounds" query))))))

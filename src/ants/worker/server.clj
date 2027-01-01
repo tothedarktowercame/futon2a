@@ -1,6 +1,7 @@
 (ns ants.worker.server
   "Local, single-request viewer for the checked counted A0 episode."
-  (:require [ants.v2.demo :as demo]
+  (:require [ants.a1.live :as live]
+            [ants.v2.demo :as demo]
             [ants.v2.variables :as variables]
             [ants.v2.world :as world]
             [ants.worker.board-feed :as feed]
@@ -14,6 +15,7 @@
 
 (def port 8186)
 (defonce ^:private board (feed/create))
+(defonce ^:private alice (live/create))
 
 (defn- counts [record]
   (let [whole (:wholeCounts record)]
@@ -94,6 +96,9 @@
     (not= "GET" method) [405 "text/plain" "GET only"]
     (= path "/board/rounds")
     (let [[status body] (feed/response board query)]
+      [status (if (= status 400) "text/plain" "application/json") body])
+    (= path "/a1/rounds")
+    (let [[status body] (live/response alice query)]
       [status (if (= status 400) "text/plain" "application/json") body])
     (= path "/episode")
     (let [[status body] (episode-response query)]
