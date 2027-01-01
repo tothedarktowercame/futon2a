@@ -84,7 +84,10 @@
 (def ^:private assets
   {"/" ["text/html" (io/resource "ants/worker/index.html")]
    "/worker.css" ["text/css" (io/resource "ants/worker/worker.css")]
-   "/worker.js" ["text/javascript" (io/file "target/worker/worker.js")]})
+   "/worker.js" ["text/javascript" (io/file "target/worker/worker.js")]
+   "/board" ["text/html" (io/resource "ants/worker/board.html")]
+   "/board.css" ["text/css" (io/resource "ants/board-view/board.css")]
+   "/board.js" ["text/javascript" (io/file "target/worker/board.js")]})
 
 (defn route [method path query]
   (cond

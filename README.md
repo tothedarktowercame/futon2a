@@ -151,6 +151,7 @@ once, then start the single-request service from the repository root.
 
 ```sh
 clojure -J-XX:ActiveProcessorCount=2 -M:worker-build
+clojure -J-XX:ActiveProcessorCount=2 -M:worker-build:board-live
 clojure -J-XX:ActiveProcessorCount=2 -M:worker
 ```
 
@@ -176,6 +177,22 @@ anchors are planned.
 ```sh
 clojure -J-XX:ActiveProcessorCount=2 -X:worker:v2-test :dirs '["test/ants/worker" "test/ants/v2"]'
 ```
+
+### Checked board rounds
+
+The second build writes `target/worker/board.js`. The worker server serves
+`/board` from `resources/ants/worker/board.html`, with the shared stylesheet
+`resources/ants/board-view/board.css`. The one-ant page and the board link
+to each other. Open [the checked board](http://127.0.0.1:8186/board).
+
+The server computes one bounded sequence of rounds. The page reads
+`board/rounds?from=K` starting at revision 1. It plays received rounds
+2.4 seconds apart and waits at the frontier. Pause or use Left and Right
+to inspect a round. Select a name to see that ant's cue before its move,
+the four policies and the checks. The board shows positions after the
+round. The feed supplies rounded display values, not the exact records.
+When a move is indeterminate the supplied interval midpoints are labelled
+and no policy is marked as chosen.
 
 ### Board drawing test
 

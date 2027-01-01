@@ -1,0 +1,5 @@
+{:output-to "target/worker/board.js"
+ :output-dir "target/worker/board-compiled"
+ :optimizations :advanced
+ :parallel-build false
+ :language-out :ecmascript-next}

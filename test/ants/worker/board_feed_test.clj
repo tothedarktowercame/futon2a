@@ -2,6 +2,7 @@
   (:require [ants.board.model :as model]
             [ants.board.round :as round]
             [ants.worker.board-feed :as feed]
+            [ants.worker.board-playback :as playback]
             [ants.worker.board-view :as view]
             [ants.worker.server :as server]
             [clojure.data.json :as json]
@@ -47,6 +48,15 @@
              (mapv :G (get-in rounds [0 :workers 0 :policies]))))
       (is (= [0.304468 0.305756 0.177703 0.212072]
              (mapv :posterior (get-in rounds [0 :workers 0 :policies]))))
+      (let [page (read-feed board "from=1")
+            partial (playback/accept {} (assoc page :rounds [(first rounds)]))]
+        (is (not (playback/finished? partial)))
+        (is (= page (playback/accept partial (read-feed board "from=2"))))
+        (is (playback/finished? (playback/accept {} page)))
+        (is (nil? (playback/accept {} (read-feed board "from=2"))))
+        (is (nil? (playback/accept {} (assoc-in page [:rounds 1 :frame :ants 0 :cell] [15 7]))))
+        (is (nil? (playback/accept {} (assoc-in page [:rounds 0 :workers 0 :action] "follow"))))
+        (is (nil? (playback/accept {} (assoc-in page [:rounds 0 :workers 0 :checks :record] "invalid")))))
       (is (= (subvec rounds 1) (:rounds (read-feed board "from=2"))))
       (is (= {:computed 3 :rounds []}
              (select-keys (read-feed board "from=9223372036854775807") [:computed :rounds]))))))
@@ -61,9 +71,11 @@
                                  {:amelia {:counts uniform}}
                                  (update-in workers [:anna :record :dAfter 0] inc))))]
       (feed/produce! board))
-    (let [[first-round next-round] (:rounds (read-feed board nil))
+    (let [page (read-feed board nil)
+          [first-round next-round] (:rounds page)
           amelia (get-in first-round [:workers 2])
           anna (get-in next-round [:workers 1])]
+      (is (= page (playback/accept {} page)))
       (is (= "indeterminate" (:status amelia)))
       (is (= "action-masses-overlap" (:reason amelia)))
       (is (= "enclosure-midpoints" (:policy-source amelia)))
@@ -101,6 +113,7 @@
       (is (= {:computed 0 :rounds [] :done false :cap 120}
              (select-keys (read-feed board "from=1") [:computed :rounds :done :cap])))
       (is (not (realized? (:producer board))))
+      (is (not (playback/finished? (playback/accept {} (read-feed board nil)))))
       (swap! (:state board) assoc :rounds (mapv #(hash-map :revision %) (range 1 31)))
       (is (= (range 5 25) (map :revision (:rounds (read-feed board "from=5")))))
       (is (= (range 1 21) (map :revision (:rounds (read-feed board "from=0"))))))))
@@ -129,6 +142,20 @@
     (is (= 405 (first (server/route method "/board/rounds" "from=1")))))
   (doseq [query ["" "from=" "from=-1" "from=1.5" "from=2&from=3" "seed=2" "from=9223372036854775808"]]
     (is (= 400 (first (server/route "GET" "/board/rounds" query))))))
+
+(deftest board-assets-and-cues
+  (let [[status mime page] (server/route "GET" "/board" nil)]
+    (is (= [200 "text/html"] [status mime]))
+    (is (re-find #"src=\"board.js\"" page))
+    (is (re-find #"href=\"board.css\"" page))
+    (is (not (re-find #"frames.json|scripted" page))))
+  (is (= [200 "text/css"] (take 2 (server/route "GET" "/board.css" nil))))
+  (doseq [path ["/board" "/board.js" "/board.css"]]
+    (is (= 405 (first (server/route "POST" path nil)))))
+  (is (= ["Home · Empty" "Open ground · Empty" "Food · Empty" "Trail · Empty"
+          "Home · Carrying food" "Open ground · Carrying food"
+          "Food · Carrying food" "Trail · Carrying food"]
+         (mapv playback/cue-text (range 8)))))
 
 (deftest seed-42-episode-keeps-its-previous-bytes
   ;; SHA-256 of the UTF-8 response body on a3cfc11, before the board route.

@@ -50,7 +50,7 @@ button:disabled { color: #566158; cursor: default }
 .worker {
   z-index: 2;
   display: flex; align-items: center; gap: 5px;
-  min-height: 28px; padding: 3px 6px; max-width: 100%; font-size: 14px; font-weight: 600;
+  min-height: 28px; padding: 3px 6px; width: max-content; max-width: 100%; font-size: 14px; font-weight: 600;
   color: #26392b; background: #fffdf6; border-color: #778477;
   box-shadow: 0 1px 2px #3c38252b;
 }
@@ -81,4 +81,36 @@ button:disabled { color: #566158; cursor: default }
 }
 @media (prefers-reduced-motion: reduce) {
   .leader, .dot, .worker, .insect { transition: none }
+}
+
+.checked { width: min(94%, 1150px) }
+.checked header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem }
+.checked a { color: var(--green); font-size: .92rem; text-underline-offset: .2em }
+.rules { margin: .55rem 0 1rem; font-size: .94rem }
+.checked .controls { justify-content: flex-start }
+.checked #play { font-size: 1rem; min-width: 5rem }
+.checked #play:enabled { color: white; background: var(--green) }
+#progress { font-size: .91rem; margin-left: .4rem; overflow-wrap: anywhere }
+#failures, #outcome { color: var(--rust); font-weight: 600; overflow-wrap: anywhere }
+#failures { margin-top: .6rem }
+.field { display: grid; grid-template-columns: minmax(0, 1fr) 350px; align-items: start; gap: 1.75rem }
+#decision { margin-top: .65rem; font-size: .92rem; min-width: 0 }
+#decision h2 { font: 1.8rem/1.2 Georgia, serif; margin: 0 }
+#decision h3 { font-size: 1rem; margin: 1.2rem 0 .4rem }
+#decision p { margin: .45rem 0 }
+#source, #precision { font-size: .87rem; color: #485548 }
+#decision table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+#decision th, #decision td { padding: .5rem .3rem; text-align: right; border-bottom: 1px solid #c8caba }
+#decision th:first-child { text-align: left }
+#decision tbody th { font-weight: 500 }
+#decision tr[aria-current] { color: #fff; background: var(--green); font-weight: 600 }
+#checks { display: grid; grid-template-columns: 1fr 1fr; margin: 0; gap: .45rem }
+#checks dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere }
+@media (max-width: 920px) {
+  .checked { max-width: 720px }
+  .field { grid-template-columns: minmax(0, 1fr); gap: .6rem }
+}
+@media (max-width: 640px) {
+  #progress { width: 100%; margin-left: 0 }
+  #decision th, #decision td { padding: .4rem .2rem }
 }

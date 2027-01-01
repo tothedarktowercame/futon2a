@@ -44,6 +44,7 @@
                  :main-opts ["-m" "cljs.main" "-co" "worker.edn" "-c" "ants.worker.ui"]}
   :board-build {:extra-paths ["test"]
                 :main-opts ["-m" "cljs.main" "-co" "board-view.edn" "-c" "ants.worker.board-page"]}
+  :board-live {:main-opts ["-m" "cljs.main" "-co" "board-live.edn" "-c" "ants.worker.board-live"]}
   :v3    {:replace-paths ["src"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}}
           :main-opts ["-m" "ants.v3.inspect"]}
