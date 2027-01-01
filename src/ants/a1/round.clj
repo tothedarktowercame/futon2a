@@ -1,7 +1,8 @@
 (ns ants.a1.round
   "One upper trial with a stopped lower trial at each observation.
-  Lower counts pass directly between runs. The rounded carry chain is not yet checked."
-  (:require [ants.a1.link :as link]
+  Each level checks its own rounded count seams before publishing a round."
+  (:require [ants.a1.carry :as carry]
+            [ants.a1.link :as link]
             [ants.a1.lower :as lower]
             [ants.a1.model :as model]
             [ants.a1.world :as world]
@@ -27,37 +28,43 @@
       :else (some #(when-not (= :ok (:status %)) %)
                   (map link/check-upward lowers receipts)))))
 
-(defn- finish [start state {:keys [world events priors records counts] :as result}]
+(defn- finish [start state {:keys [world events priors records] :as result}]
   (let [{:keys [status record verdict] :as finished} (link/finish-upper state)]
     (if (= :ok status)
       (or (check-joins priors (:lower records) record)
           (check-trace start events world)
-          (assoc result :status :ok :receipts (:rcv record)
-                 :records (assoc records :upper record)
-                 :verdicts (assoc (:verdicts result) :upper verdict)
-                 :counts (assoc counts :upper
-                                {:a (get-in record [:wholeCounts :aAfter])
-                                 :c (get-in record [:wholeCounts :cAfter])
-                                 :d (:dAfter record) :e (:eAfter record)})))
+          (let [next (carry/advance (get-in result [:stopped :upper]) finished)]
+            (if (not= :ok (:status next))
+              (assoc next :level :upper)
+              (-> result
+                  (assoc :status :ok :receipts (:rcv record))
+                  (assoc-in [:records :upper] record)
+                  (assoc-in [:verdicts :upper] verdict)
+                  (assoc-in [:stopped :upper] finished)
+                  (assoc-in [:chains :upper] (:chain next))
+                  (assoc-in [:counts :upper] (:counts next))))))
       finished)))
 
-(defn- add-local [result local prior turn elapsed]
+(defn- add-local [result local prior turn elapsed next]
   (let [events (map-indexed (fn [step event]
                               (assoc event :level :lower :turn turn :step step))
                             (:events local))]
     (-> result
         (assoc :world (:world local) :next-reading (:next-reading local))
-        (assoc-in [:counts :lower] (:counts local))
+        (assoc-in [:counts :lower] (:counts next))
+        (assoc-in [:stopped :lower] local)
+        (update-in [:chains :lower] conj (:chain next))
         (update :events into events)
         (update :priors conj prior)
         (update-in [:records :lower] conj (:record local))
         (update-in [:verdicts :lower] conj (:verdict local))
         (update-in [:timings :lower-ms] conj elapsed))))
 
-(defn- run-trials [start upper-counts lower-counts reading]
+(defn- run-trials [start upper-counts lower-counts reading stopped]
   (loop [state (trial/begin (model/input :upper upper-counts))
          prior (link/first-prior upper-counts)
          result {:world start :counts {:lower lower-counts} :next-reading reading
+                 :stopped stopped :chains {:lower []}
                  :events [] :priors [] :records {:lower []} :verdicts {:lower []}
                  :timings {:lower-ms []}}]
     (cond
@@ -68,10 +75,14 @@
             started (System/nanoTime)
             local (lower/run (:world result) (get-in result [:counts :lower])
                              prior (:next-reading result))
+            next (when (= :ok (:status local))
+                   (carry/advance (get-in result [:stopped :lower]) local))
             elapsed (/ (- (System/nanoTime) started) 1e6)]
-        (if (not= :ok (:status local))
-          local
-          (let [after (add-local result local prior turn elapsed)
+        (cond
+          (not= :ok (:status local)) local
+          (not= :ok (:status next)) (assoc next :level :lower :turn turn)
+          :else
+          (let [after (add-local result local prior turn elapsed next)
                 ;; Only the estimate and its evidence of certification cross the link.
                 message (assoc (select-keys local [:status :estimate :verdict])
                                :record (select-keys (:record local) [:smoothed]))
@@ -91,17 +102,38 @@
               {:status :indeterminate :reason :tied-actions :actions (:actions choice)}
               :else choice)))))))
 
-(defn run-round
-  "Run one upper round from READING. Publish events and learned counts only
-  after all records, joins and the world replay pass. Upper time includes
-  handoffs and replay, excluding the three timed lower runs."
-  [world upper-counts lower-counts reading]
+(defn- play [world upper-counts lower-counts reading stopped]
   (let [started (System/nanoTime)
-        result (run-trials world upper-counts lower-counts reading)
+        result (run-trials world upper-counts lower-counts reading stopped)
         elapsed (/ (- (System/nanoTime) started) 1e6)]
     (if (= :ok (:status result))
-      (assoc-in result [:timings :upper-ms]
-                (- elapsed (reduce + (get-in result [:timings :lower-ms]))))
+      (-> result
+          (assoc-in [:timings :round-ms] elapsed)
+          (assoc-in [:timings :upper-ms] (- elapsed (reduce + (get-in result [:timings :lower-ms])))))
       (assoc (select-keys result [:status :reason :actions :index :turn :step :verdict
-                                 :numbers :receipts :delta :n])
+                                 :numbers :receipts :delta :n :level :kind :part :seam :field])
              :world world :events []))))
+
+(defn run-round
+  "Start a round from counts and a reading index, or continue a successful
+  round with both stopped predecessors. Published counts are rounded for the
+  next opening. Lower times include their seam checks and successor preparation."
+  ([world upper-counts lower-counts reading]
+   (play world upper-counts lower-counts reading {}))
+  ([{:keys [world counts next-reading stopped status]}]
+   (if (and (= :ok status) (:upper stopped) (:lower stopped))
+     (play world (:upper counts) (:lower counts) next-reading stopped)
+     {:status :refused :reason :missing-predecessor :world world :events []})))
+
+(defn run-rounds
+  "Return up to n rounds from seed, including the first refusal if one occurs."
+  [seed n]
+  {:pre [(nat-int? n)]}
+  (loop [results []]
+    (if (or (= n (count results)) (and (seq results) (not= :ok (:status (peek results)))))
+      results
+      (recur (conj results
+                   (if-let [previous (peek results)]
+                     (run-round previous)
+                     (run-round (world/start seed) (:upper model/initial-counts)
+                                (:lower model/initial-counts) 0)))))))

@@ -19,9 +19,14 @@
    :d (:dBefore record) :e (:eBefore record)})
 
 (defn- counts-after [record]
-  {:a (get-in record [:wholeCounts :aAfter])
-   :c (get-in record [:wholeCounts :cAfter])
-   :d (:dAfter record) :e (:eAfter record)})
+  (letfn [(up [x]
+            (if (vector? x)
+              (mapv up x)
+              (let [scaled (* 256 x)]
+                (if (integer? scaled) x (/ (inc (quot scaled 1)) 256)))))]
+    (update-vals {:a (get-in record [:wholeCounts :aAfter])
+                  :c (get-in record [:wholeCounts :cAfter])
+                  :d (:dAfter record) :e (:eAfter record)} up)))
 
 (deftest one-upper-round-with-three-local-prefixes
   (let [start (world/start 24)
@@ -51,6 +56,7 @@
     (is (= :ok (:status (link/check-handoffs priors upper))))
     (is (= receipts (:rcv upper)))
     (is (= 3 (count (:lower-ms timings))))
+    (is (pos? (:round-ms timings)))
     (is (every? pos? (conj (:lower-ms timings) (:upper-ms timings))))
     (doseq [[record verdict] (map vector (conj lower upper)
                                   (conj (:lower verdicts) (:upper verdicts)))]
