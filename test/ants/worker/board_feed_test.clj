@@ -260,7 +260,26 @@
           (is (= (:action worker) (:u variables)))
           (is (= (:cue worker) (:index (:o variables))))
           (is (= (mapv name world/observation-order) (mapv :name (get variables (keyword "Q(s)")))))
-          (is (= (mapv name world/action-order) (mapv :action policy-variables))))))))
+          (is (= (mapv name world/action-order) (mapv :action policy-variables)))
+          ;; A is state-first; the feed shows the received cue's column.
+          (is (= (mapv #(#'feed/display-number (nth % (:obs step))) (:A step))
+                 (mapv :value (:A variables))))
+          (is (close? 1 (* (:β variables) (:γ variables))))
+          (let [counts (get-in result [:moves ant :record :wholeCounts])
+                changed (for [[row-b row-a] (map vector (:aBefore counts) (:aAfter counts))
+                              [b a] (map vector row-b row-a) :when (not= b a)] [b a])]
+            (is (= (count changed) (count (get-in variables [:a :changed]))))
+            (is (= (mapv (fn [[b a]] [(#'feed/display-number b) (#'feed/display-number a)]) changed)
+                   (mapv (juxt :before :after) (get-in variables [:a :changed]))))))))))
+
+(deftest gamma-is-the-reciprocal-of-beta
+  ;; Round 1 settles beta at 1, where gamma = beta would also pass. Use beta 2.
+  (let [result (round/run-round (world/board 42 (select-keys feed/settings [:size :names])) {})
+        move (get-in result [:moves (first (:order result))])
+        step (assoc (get-in move [:record :step 0]) :beta 2)
+        variables (#'feed/variable-values move step)]
+    (is (= 2.0 (double (get variables "β"))))
+    (is (= 0.5 (double (get variables "γ"))))))
 
 (deftest the-g-decomposition-check-notices-a-tampered-risk
   (let [board (feed/create 1)]

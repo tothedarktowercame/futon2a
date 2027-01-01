@@ -71,10 +71,14 @@
   [labels xs]
   (mapv (fn [label x] {:name label :value (display-value x)}) labels xs))
 
-(defn- labelled-rows
-  "A count matrix as [{:name … :value […]}]; entries follow the engine's order."
-  [labels rows]
-  (mapv (fn [label row] {:name label :value (mapv display-value row)}) labels rows))
+(defn- changed-cells
+  "The state-first count cells this move changed. The full 8×8 matrices twice
+  over made a page of 20 rounds about 600 KB; only the changed cells teach."
+  [before after]
+  (vec (for [[state row-before row-after] (map vector world/observation-order before after)
+             [cue b a] (map vector world/observation-order row-before row-after)
+             :when (not= b a)]
+         {:state state :cue cue :before (display-value b) :after (display-value a)})))
 
 (defn- count-changes
   "The learning counts before and after this move, where the record carries them."
@@ -82,8 +86,7 @@
   (let [counts (:wholeCounts record)]
     (cond-> {}
       (and (:aBefore counts) (:aAfter counts))
-      (assoc "a" {:before (labelled-rows world/observation-order (:aBefore counts))
-                  :after (labelled-rows world/observation-order (:aAfter counts))})
+      (assoc "a" {:changed (changed-cells (:aBefore counts) (:aAfter counts))})
       (and (:cBefore counts) (:cAfter counts))
       (assoc "c" {:before (labelled world/observation-order (:cBefore counts))
                   :after (labelled world/observation-order (:cAfter counts))})
@@ -107,12 +110,14 @@
   "The AIF variables of one checked move, keyed by the supplement's variable ids."
   [move step]
   (let [obs (:obs step)
-        beta (display-value (:beta step))]
+        beta (point (:beta step))]
     (merge
      {"o" {:index obs :name (get world/observation-order obs)}
       "u" (get world/action-order (:action step))
       "Q(s)" (labelled world/observation-order (:stateEstimate step))
-      "A" (labelled world/observation-order (nth (:A step) obs))
+      ;; A is state-first (each row a cue distribution). The update used the
+      ;; received cue's column: its likelihood under each state.
+      "A" (labelled world/observation-order (mapv #(nth % obs) (:A step)))
       "C" (labelled world/observation-order (first (:C step)))
       "D" (labelled world/observation-order (:D step))
       "E" (labelled world/action-order (:E step))
@@ -124,8 +129,8 @@
                           "Q(π)" (display-value posterior)})
                        world/action-order (:F step) (:G step) (:risk step)
                        (:ambiguity step) (:novelty step) (:posterior step))
-      "β" beta
-      "γ" (some-> beta (/ 1) display-number)}
+      "β" (some-> beta display-number)
+      "γ" (when (and beta (not (zero? beta))) (display-number (/ 1 beta)))}
      (count-changes (:record move)))))
 
 (defn- worker-row [name move carried?]
