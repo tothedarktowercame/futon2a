@@ -4,6 +4,7 @@
             [ants.worker.board-feed :as feed]
             [ants.worker.board-playback :as playback]
             [ants.worker.board-view :as view]
+            [ants.board.world :as world]
             [ants.worker.server :as server]
             [clojure.data.json :as json]
             [clojure.test :refer [deftest is]])
@@ -115,6 +116,8 @@
       (is (= "action-masses-overlap" (:reason amelia)))
       (is (= "enclosure-midpoints" (:policy-source amelia)))
       (is (= 4 (count (:policies amelia))))
+      (is (nil? (:variables amelia)))
+      (is (nil? (:variables anna)))
       (is (nil? (get-in amelia [:checks :record])))
       (is (nil? (:action amelia)))
       (is (= "refused" (:status anna)))
@@ -221,6 +224,51 @@
         (run-seed 0)
         (is (= first-run (run-seed 9999)))
         (is (= (subvec @records 0 2) (subvec @records 4 6)))))))
+
+(defn- close?
+  "Equal within the rounding the feed applies (six decimal places)."
+  [a b]
+  (< (Math/abs (- (double a) (double b))) 1e-5))
+
+(defn- g-decomposition-holds?
+  "Every policy's G is its risk plus its ambiguity minus its novelty."
+  [policy-variables]
+  (every? (fn [policy]
+            (close? (:G policy)
+                    (- (+ (:G.risk policy) (:G.ambiguity policy))
+                       (:G.novelty policy))))
+          policy-variables))
+
+(deftest ok-rows-carry-the-record-aif-variables
+  (let [board (feed/create 1)
+        result (round/run-round (world/board 42 (select-keys feed/settings [:size :names])) {})]
+    (finish! board)
+    (let [workers (:workers (first (:rounds (read-feed board "from=1"))))]
+      (doseq [[worker ant] (map vector workers (:order result))]
+        (let [step (get-in result [:moves ant :record :step 0])
+              variables (:variables worker)
+              policy-variables (:policies variables)]
+          (is (= "record step 0" (:variables-source worker)))
+          (is (= #{"o" "u" "Q(s)" "A" "C" "D" "E" "policies" "β" "γ" "a" "c" "d" "e" "η" "ω"}
+                 (set (map name (keys variables)))))
+          (doseq [[policy g posterior] (map vector policy-variables (:G step) (:posterior step))]
+            (is (= (#'feed/display-number g) (:G policy)))
+            (is (= (#'feed/display-number posterior) (get policy (keyword "Q(π)")))))
+          (is (g-decomposition-holds? policy-variables))
+          (is (close? 1 (reduce + (map #(get % (keyword "Q(π)")) policy-variables))))
+          (is (close? 1 (reduce + (map :value (get variables (keyword "Q(s)"))))))
+          (is (= (:action worker) (:u variables)))
+          (is (= (:cue worker) (:index (:o variables))))
+          (is (= (mapv name world/observation-order) (mapv :name (get variables (keyword "Q(s)")))))
+          (is (= (mapv name world/action-order) (mapv :action policy-variables))))))))
+
+(deftest the-g-decomposition-check-notices-a-tampered-risk
+  (let [board (feed/create 1)]
+    (finish! board)
+    (let [worker (first (:workers (first (:rounds (read-feed board "from=1")))))
+          policy-variables (get-in worker [:variables :policies])]
+      (is (g-decomposition-holds? policy-variables))
+      (is (not (g-decomposition-holds? (update policy-variables 0 #(update % :G.risk inc))))))))
 
 (deftest pages-remain-bounded
   (let [board (feed/create)

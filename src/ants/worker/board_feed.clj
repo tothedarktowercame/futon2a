@@ -54,6 +54,80 @@
                  (values/record-point nil %))]
     (policies {:G (mapv point G) :posterior (mapv point posterior)})))
 
+(defn- point
+  "The single number a record field stands for: an exact number, the :value of
+  a computed engine result, or the midpoint of a {:lo :hi} interval."
+  [x]
+  (cond
+    (number? x) x
+    (and (map? x) (number? (:value x))) (:value x)
+    (and (map? x) (number? (:lo x)) (number? (:hi x))) (values/record-point nil x)))
+
+(defn- display-value [x]
+  (some-> (point x) display-number))
+
+(defn- labelled
+  "A distribution as [{:name … :value …}], in the engine's index order."
+  [labels xs]
+  (mapv (fn [label x] {:name label :value (display-value x)}) labels xs))
+
+(defn- labelled-rows
+  "A count matrix as [{:name … :value […]}]; entries follow the engine's order."
+  [labels rows]
+  (mapv (fn [label row] {:name label :value (mapv display-value row)}) labels rows))
+
+(defn- count-changes
+  "The learning counts before and after this move, where the record carries them."
+  [record]
+  (let [counts (:wholeCounts record)]
+    (cond-> {}
+      (and (:aBefore counts) (:aAfter counts))
+      (assoc "a" {:before (labelled-rows world/observation-order (:aBefore counts))
+                  :after (labelled-rows world/observation-order (:aAfter counts))})
+      (and (:cBefore counts) (:cAfter counts))
+      (assoc "c" {:before (labelled world/observation-order (:cBefore counts))
+                  :after (labelled world/observation-order (:cAfter counts))})
+      (and (:dBefore record) (:dAfter record))
+      (assoc "d" {:before (labelled world/observation-order (:dBefore record))
+                  :after (labelled world/observation-order (:dAfter record))})
+      (and (:eBefore record) (:eAfter record))
+      (assoc "e" {:before (labelled world/action-order (:eBefore record))
+                  :after (labelled world/action-order (:eAfter record))})
+      (every? #(number? (record %)) [:etaA :etaC :etaE])
+      (assoc "η" {"A" (display-value (:etaA record))
+                  "C" (display-value (:etaC record))
+                  "E" (display-value (:etaE record))})
+      (every? #(number? (record %)) [:omegaA :omegaC :omegaD :omegaE])
+      (assoc "ω" {"A" (display-value (:omegaA record))
+                  "C" (display-value (:omegaC record))
+                  "D" (display-value (:omegaD record))
+                  "E" (display-value (:omegaE record))}))))
+
+(defn- variable-values
+  "The AIF variables of one checked move, keyed by the supplement's variable ids."
+  [move step]
+  (let [obs (:obs step)
+        beta (display-value (:beta step))]
+    (merge
+     {"o" {:index obs :name (get world/observation-order obs)}
+      "u" (get world/action-order (:action step))
+      "Q(s)" (labelled world/observation-order (:stateEstimate step))
+      "A" (labelled world/observation-order (nth (:A step) obs))
+      "C" (labelled world/observation-order (first (:C step)))
+      "D" (labelled world/observation-order (:D step))
+      "E" (labelled world/action-order (:E step))
+      "policies" (mapv (fn [action f g risk ambiguity novelty posterior]
+                         {"action" action "F" (display-value f) "G" (display-value g)
+                          "G.risk" (display-value risk)
+                          "G.ambiguity" (display-value ambiguity)
+                          "G.novelty" (display-value novelty)
+                          "Q(π)" (display-value posterior)})
+                       world/action-order (:F step) (:G step) (:risk step)
+                       (:ambiguity step) (:novelty step) (:posterior step))
+      "β" beta
+      "γ" (some-> beta (/ 1) display-number)}
+     (count-changes (:record move)))))
+
 (defn- worker-row [name move carried?]
   (let [step (get-in move [:record :step 0])
         scores (if step (policies step) (midpoint-policies (:policy-enclosures move)))
@@ -73,7 +147,8 @@
                  (= (:cue move) (:obs step))
                  (= (:action move) (get world/action-order (:action step)))
                  (:policies row))
-        row)
+        (assoc row :variables (variable-values move step)
+                   :variables-source "record step 0"))
       (when (and (:status move) (:reason move) (nil? (:action move)) (some? (:cue move)))
         row))))
 
