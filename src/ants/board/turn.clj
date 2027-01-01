@@ -73,9 +73,9 @@
   (check-proposal
    (real/with-ln-interval-cache #(produce (model/input counts) cue observe-after))))
 
-(defn apply-move
-  "Recheck the proposed move against this worker's current cues and publish only a valid world."
-  [world ant result]
+(defn- publish
+  "Check the sensed cue and the actual destination before publishing a move."
+  [world ant result sensed]
   (let [{:keys [status action action-index]} result]
     (cond
       (not= :ok status) (assoc result :world world)
@@ -86,36 +86,26 @@
       :else
       (let [[candidate event] (world/act world ant action)
             after (world/sense candidate ant)
-            actual (trace (world/sense world ant) action-index after)
+            actual (trace sensed action-index after)
             checked (verify result actual)]
         (cond
           (not= :ok (:status checked)) (assoc checked :world world)
           (not= actual (:trace result)) {:status :refused :reason :trace-mismatch :world world}
           :else (assoc checked :ant ant :world candidate :event event :next-cue after))))))
 
+(defn apply-move
+  "Recheck a standalone move against this worker's current cues."
+  [world ant result]
+  (publish world ant result (world/sense world ant)))
+
 (defn- propose [world ant input]
   (produce input (world/sense world ant)
            (fn [action] (world/sense (first (world/act world ant action)) ant))))
 
-(defn move
-  "Run one worker's checked trial without advancing the round or another worker."
+(defn prepare-move
+  "Produce a fresh proposal inside this worker's logarithm scope."
   [world ant counts]
-  (let [proposal (real/with-ln-interval-cache #(propose world ant (model/input counts)))]
-    (apply-move world ant (check-proposal proposal))))
-
-(defn- continue-trial [world ant previous proposal]
-  (let [result (check-proposal proposal)
-        old (get-in previous [:record :step 1 :obs])
-        current (world/sense world ant)
-        result (cond-> result
-                 (not= old current) (assoc :cue-change {:old old :new current}))]
-    (if (not= :ok (:status result))
-      (assoc result :world world)
-      (let [chain (carry/check-chain-rounded model/grid-exponent
-                                             (mapv carry/chain-entry [previous result]))]
-        (if (= :ok (:status chain))
-          (apply-move world ant (assoc result :chain chain))
-          (assoc chain :world world))))))
+  (real/with-ln-interval-cache #(propose world ant (model/input counts))))
 
 (defn- propose-successor [world ant previous prepared]
   (let [{:keys [status input] :as successor} (model/successor previous)]
@@ -131,6 +121,37 @@
       {:status :refused :reason :carry-input-mismatch}
       :else (propose world ant input))))
 
+(defn prepare-advance
+  "Prepare the successor and produce its trial in a single worker scope."
+  [world ant previous prepared]
+  (real/with-ln-interval-cache #(propose-successor world ant previous prepared)))
+
+(defn commit-proposal
+  "Check a proposal against the original sensing world and enact it on the current world."
+  [snapshot world ant previous proposal]
+  (let [sensed (world/sense snapshot ant)
+        current (world/sense world ant)
+        old (get-in previous [:record :step 1 :obs])
+        result (cond-> (check-proposal proposal)
+                 (and (some? old) (not= old sensed))
+                 (assoc :cue-change {:old old :new sensed})
+                 (not= sensed current)
+                 (assoc :cue-change {:old sensed :new current}))]
+    (cond
+      (not= :ok (:status result)) (assoc result :world world)
+      (nil? (:record previous)) (publish world ant result sensed)
+      :else
+      (let [chain (carry/check-chain-rounded model/grid-exponent
+                                             (mapv carry/chain-entry [previous result]))]
+        (if (= :ok (:status chain))
+          (publish world ant (assoc result :chain chain) sensed)
+          (assoc chain :world world))))))
+
+(defn move
+  "Run one worker's checked trial without advancing the round or another worker."
+  [world ant counts]
+  (commit-proposal world world ant nil (prepare-move world ant counts)))
+
 (defn advance
   "Continue the same worker's checked move without ticking the world.
   A changed cue is a new observation, not a break in count continuity.
@@ -138,8 +159,4 @@
   ([world ant previous]
    (advance world ant previous nil))
   ([world ant previous prepared]
-   (let [proposal (real/with-ln-interval-cache
-                   #(propose-successor world ant previous prepared))]
-     (if (:record proposal)
-       (continue-trial world ant previous proposal)
-       (assoc proposal :world world)))))
+   (commit-proposal world world ant previous (prepare-advance world ant previous prepared))))

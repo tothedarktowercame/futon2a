@@ -23,8 +23,10 @@
   (hide! "decision" false)
   (text! "worker-name" name)
   (text! "worker-time" (when (some? ms) (str "Turn · " (seconds ms))))
-  (text! "cue" (str "Cue before moving · " (playback/cue-text cue)
-                    (cond (= revision 1) " · First turn"
+  (text! "cue" (str "Cue at round start · " (playback/cue-text cue)
+                    (cond (and cue-changed (= cue (get-in worker [:cue-change :old])))
+                          (str " · Changed before moving to " (playback/cue-text (get-in worker [:cue-change :new])))
+                          (= revision 1) " · First turn"
                           cue-changed " · Changed since last turn"
                           :else " · Unchanged since last turn")))
   (text! "outcome" (if (= status "ok") (str "Chosen action · " action)

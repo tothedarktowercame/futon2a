@@ -1,24 +1,39 @@
 (ns ants.board.round
-  "One sequential round of independent, checked worker trials."
+  "Workers decide in parallel from the round-start board. They cannot sense
+  marks laid earlier in this round. Checks and changes run in roster order."
   (:require [ants.board.model :as model]
             [ants.board.turn :as turn]
             [ants.board.world :as world]
-            [clojure.string :as str]))
+            [clojure.string :as str])
+  (:import [java.util.concurrent Callable Executors]))
+
+(def ^:dynamic *decision-threads*
+  "Use one thread per worker by default, capped at six."
+  6)
 
 (defn release-order
-  "The world releases workers in the supplied roster order, once each, before aging the marks."
+  "Each worker decides from the board at round start, before any new marks. The world applies moves in roster order, then ages the marks."
   [{:keys [config]}]
   (vec (take (:ant-count config) (:names config))))
 
-(defn- worker-turn [world ant previous]
-  (cond
-    (nil? previous) (turn/move world ant model/initial-counts)
-    (and (contains? previous :counts) (not (contains? previous :record)))
-    (turn/move world ant (:counts previous))
-    :else (turn/advance world ant previous (:prepared previous))))
+(defn- prepare [world ant previous]
+  (let [started (System/nanoTime)
+        proposal (if (:record previous)
+                   (turn/prepare-advance world ant previous (:prepared previous))
+                   (turn/prepare-move world ant (get previous :counts model/initial-counts)))]
+    {:proposal proposal :elapsed (- (System/nanoTime) started)}))
+
+(defn- proposals [world workers order]
+  (let [pool (Executors/newFixedThreadPool (min 6 *decision-threads* (count order)))]
+    (try
+      (let [jobs (mapv (fn [ant]
+                         (.submit pool ^Callable #(prepare world ant (get workers ant))))
+                       order)]
+        (mapv #(.get %) jobs))
+      (finally (.shutdownNow pool)))))
 
 (defn run-round
-  "Run one turn per named worker and tick once.
+  "Prepare all decisions from one snapshot, publish in roster order and tick once.
   Pass the preceding round's :workers map or {} for fresh workers.
   A fresh entry can supply :counts. A stopped result can supply a :prepared
   successor input for verification. A failure retains the last worker state."
@@ -28,23 +43,20 @@
          start {:world world :workers workers :moves {} :failures {}
                 :order order :rule (select-keys (meta #'release-order) [:name :doc])}
          result (reduce
-                 (fn [{:keys [world workers] :as round} ant]
+                 (fn [{current :world :as round} [ant {:keys [proposal elapsed]}]]
                    (let [previous (get workers ant)
                          cue (world/sense world ant)
-                         old (get-in previous [:record :step 1 :obs])
                          started (System/nanoTime)
-                         move (worker-turn world ant previous)
-                         elapsed (quot (- (System/nanoTime) started) 1000000)
-                         outcome (cond-> (assoc (dissoc move :world) :cue cue)
-                                   (and (some? old) (not= old cue))
-                                   (assoc :cue-change {:old old :new cue}))
-                         round (assoc-in round [:moves ant] (assoc outcome :ms elapsed))]
+                         move (turn/commit-proposal world current ant previous proposal)
+                         ms (quot (+ elapsed (- (System/nanoTime) started)) 1000000)
+                         outcome (assoc (dissoc move :world) :cue cue)
+                         round (assoc-in round [:moves ant] (assoc outcome :ms ms))]
                      (if (= :ok (:status move))
                        (-> round
                            (assoc :world (:world move))
                            (assoc-in [:workers ant] outcome))
                        (assoc-in round [:failures ant] (select-keys outcome [:status :reason])))))
-                 start order)]
+                 start (map vector order (proposals world workers order)))]
      (update result :world world/tick))))
 
 (defn frame
@@ -61,6 +73,7 @@
      :ants (mapv (fn [ant]
                    (let [{:keys [at cargo dir]} (get workers ant)
                          move (get moves ant)]
-                     {:name (str/capitalize (name ant)) :cell at :cargo cargo :heading dir
-                      :action (when (= :ok (:status move)) (name (:action move)))}))
+                     (cond-> {:name (str/capitalize (name ant)) :cell at :cargo cargo :heading dir
+                              :action (when (= :ok (:status move)) (name (:action move)))}
+                       (:cue-change move) (assoc :cue-change (:cue-change move)))))
                  order)}))

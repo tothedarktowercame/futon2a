@@ -59,6 +59,7 @@
                 :completion (get-in move [:completion :status])
                 :seam (get-in move [:chain :status])}
         row {:name name :ms (:ms move) :cue (:cue move) :cue-changed (boolean (:cue-change move))
+             :cue-change (:cue-change move)
              :status (:status move) :reason (:reason move) :action (:action move)
              :policies scores :policy-source (when scores (if step :record :enclosure-midpoints))
              :checks checks}]

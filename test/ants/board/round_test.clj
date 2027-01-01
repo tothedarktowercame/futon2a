@@ -85,22 +85,47 @@
     (is (= :ok (get-in result [:moves :alice :status])))
     (is (= 1 (get-in result [:world :round])))))
 
-(deftest a-mark-changes-the-waiting-workers-next-cue
+(deftest thread-count-preserves-the-whole-trial
+  (let [board (world/board 42 {:size [15 15] :names roster})
+        run (fn [threads]
+              (binding [round/*decision-threads* threads]
+                (loop [world board workers {} results []]
+                  (if (= 12 (:round world))
+                    results
+                    (let [result (round/run-round world workers)
+                          moves (mapv (:moves result) roster)]
+                      (is (every? #(= :ok (:status %)) moves))
+                      (is (every? #(nat-int? (:ms %)) moves))
+                      (recur (:world result) (:workers result)
+                             (conj results [(round/frame result) (mapv #(dissoc % :ms) moves)])))))))]
+    (is (= (run 1) (run 6)))))
+
+(deftest a-mark-arriving-after-sensing-is-recorded-at-publication
   (let [board (world/board 1)
         first-move (turn/move board :alice model/initial-counts)
         alice (nth (iterate #(turn/advance (:world %) :alice %) first-move) 5)
         loaded (first (world/act (:world alice) :anna :exploit))
         result (round/run-round loaded {:alice alice})
         move (get-in result [:moves :alice])
-        frame (round/frame result)]
-    (is (= 0 (:next-cue alice) (world/sense loaded :alice)))
-    (is (= :return (get-in result [:moves :anna :action])))
+        display (get-in (round/frame result) [:ants 1])]
     (is (true? (get-in result [:moves :anna :event :mark])))
     (is (= :ok (:status move)))
-    (is (= {:old 0 :new 3} (:cue-change move)))
-    (is (= 3 (get-in move [:record :step 0 :obs])))
-    (is (= {:status :ok :seams 1} (:chain move)))
-    (is (= :follow (:action move)))
-    (is (= [3 4] (get-in result [:world :workers :alice :at])))
-    (is (= [{:cell [3 3] :arrow [0 1] :strength 0.875}] (:marks frame)))
-    (is (view/valid? frame))))
+    (is (= 0 (:cue move) (get-in move [:record :step 0 :obs])))
+    (is (= :exploit (:action move)))
+    (is (= {:old 0 :new 3} (:cue-change move) (:cue-change display)))
+    (is (= [3 4] (:cell display)))
+    (is (view/valid? (round/frame result)))))
+
+(deftest altered-thread-result-cannot-spend-food
+  (let [board (reduce (fn [w _] (first (world/act w :anna :explore))) (world/board 4) (range 2))
+        original turn/prepare-move]
+    (with-redefs [turn/prepare-move (fn [world ant counts]
+                                     (let [proposal (original world ant counts)]
+                                       (if (= :anna ant)
+                                         (assoc-in proposal [:record :step 0 :action] 0)
+                                         proposal)))]
+      (let [result (round/run-round board)
+            only-alice (turn/move board :alice model/initial-counts)]
+        (is (= :refused (get-in result [:failures :anna :status])))
+        (is (= :ok (get-in result [:moves :alice :status])))
+        (is (= (world/tick (:world only-alice)) (:world result)))))))
