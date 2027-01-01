@@ -3,6 +3,7 @@
   (:require [ants.v2.demo :as demo]
             [ants.v2.variables :as variables]
             [ants.v2.world :as world]
+            [ants.worker.board-feed :as feed]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.walk :as walk]
@@ -12,6 +13,7 @@
            [java.nio.charset StandardCharsets]))
 
 (def port 8186)
+(defonce ^:private board (feed/create))
 
 (defn- counts [record]
   (let [whole (:wholeCounts record)]
@@ -84,24 +86,27 @@
    "/worker.css" ["text/css" (io/resource "ants/worker/worker.css")]
    "/worker.js" ["text/javascript" (io/file "target/worker/worker.js")]})
 
-(defn- route [^HttpExchange exchange]
-  (let [uri (.getRequestURI exchange)
-        path (.getPath uri)]
-    (cond
-      (not= "GET" (.getRequestMethod exchange)) [405 "text/plain" "GET only"]
-      (= path "/episode")
-      (let [[status body] (episode-response (.getRawQuery uri))]
-        [status "application/json" body])
-      (contains? assets path)
-      (let [[mime source] (assets path)]
-        [200 mime (slurp source :encoding "UTF-8")])
-      :else [404 "text/plain" "Page not found"])))
+(defn route [method path query]
+  (cond
+    (not= "GET" method) [405 "text/plain" "GET only"]
+    (= path "/board/rounds")
+    (let [[status body] (feed/response board query)]
+      [status "application/json" body])
+    (= path "/episode")
+    (let [[status body] (episode-response query)]
+      [status "application/json" body])
+    (contains? assets path)
+    (let [[mime source] (assets path)]
+      [200 mime (slurp source :encoding "UTF-8")])
+    :else [404 "text/plain" "Page not found"]))
 
 (defn- serve! [^HttpExchange exchange]
   (with-open [exchange exchange]
-    (let [[status mime body] (try (route exchange)
-                                  (catch Exception _
-                                    [500 "text/plain" "Unable to complete this request."]))
+    (let [uri (.getRequestURI exchange)
+          [status mime body] (try
+                               (route (.getRequestMethod exchange) (.getPath uri) (.getRawQuery uri))
+                               (catch Exception _
+                                 [500 "text/plain" "Unable to complete this request."]))
           bytes (.getBytes ^String body StandardCharsets/UTF_8)
           headers (.getResponseHeaders exchange)]
       (.set headers "Content-Type" (str mime "; charset=utf-8"))
@@ -117,4 +122,5 @@
   (let [server (HttpServer/create (InetSocketAddress. "127.0.0.1" port) 0)]
     (.createContext server "/" (reify HttpHandler (handle [_ request] (serve! request))))
     (.start server)
+    (feed/start! board)
     (println (str "Alice is at http://127.0.0.1:" port "/"))))

@@ -29,8 +29,13 @@
                 :order order :rule (select-keys (meta #'release-order) [:name :doc])}
          result (reduce
                  (fn [{:keys [world workers] :as round} ant]
-                   (let [move (worker-turn world ant (get workers ant))
-                         outcome (dissoc move :world)
+                   (let [previous (get workers ant)
+                         cue (world/sense world ant)
+                         old (get-in previous [:record :step 1 :obs])
+                         move (worker-turn world ant previous)
+                         outcome (cond-> (assoc (dissoc move :world) :cue cue)
+                                   (and (some? old) (not= old cue))
+                                   (assoc :cue-change {:old old :new cue}))
                          round (assoc-in round [:moves ant] outcome)]
                      (if (= :ok (:status move))
                        (-> round

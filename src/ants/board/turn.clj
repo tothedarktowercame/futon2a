@@ -47,12 +47,17 @@
   (let [begun (trial/begin input)]
     (if (= :ok (:status begun))
       (let [step (receive begun cue)
-            choice (get-in step [:state :action])]
+            state (:state step)
+            choice (:action state)]
         (cond
           (not= :ok (:status step)) (dissoc step :state)
-          (= :selected (:status choice)) (complete (:state step) cue (:action choice) observe-after)
-          (= :selected-tied (:status choice)) {:status :indeterminate :reason :tied-actions
-                                              :actions (:actions choice)}
+          (= :selected (:status choice)) (complete state cue (:action choice) observe-after)
+          (#{:indeterminate :selected-tied} (:status choice))
+          (assoc (if (= :selected-tied (:status choice))
+                   {:status :indeterminate :reason :tied-actions :actions (:actions choice)}
+                   choice)
+                 :policy-enclosures {:G (:G state)
+                                     :posterior (get-in state [:posterior-enclosure :posterior])})
           :else choice))
       begun)))
 
