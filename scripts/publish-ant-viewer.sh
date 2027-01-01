@@ -17,7 +17,7 @@ rel="$root/releases/${sha:0:12}"
 mkdir -p "$root/releases"
 if [ ! -f "$rel/.published" ]; then
   rm -rf "$rel.tmp" && mkdir -p "$rel.tmp"
-  git -C "$repo" archive "$sha" src resources deps.edn worker.edn board-live.edn board-view.edn \
+  git -C "$repo" archive "$sha" src resources deps.edn worker.edn board-live.edn board-view.edn a1-page.edn \
     | tar -x -C "$rel.tmp"
   # The worker alias reads the engine from ../futon2/generic in a checkout.
   # A release has no sibling checkout: use the pin that the v2 alias names.
@@ -38,9 +38,11 @@ print("engine pin", pin)
 PY
   (cd "$rel.tmp" \
      && clojure -J-XX:ActiveProcessorCount=2 -M:worker-build \
-     && clojure -J-XX:ActiveProcessorCount=2 -M:worker-build:board-live)
-  test -s "$rel.tmp/target/worker/worker.js" && test -s "$rel.tmp/target/worker/board.js"
-  rm -rf "$rel.tmp/target/worker/compiled" "$rel.tmp/target/worker/board-compiled"
+     && clojure -J-XX:ActiveProcessorCount=2 -M:worker-build:board-live \
+     && clojure -J-XX:ActiveProcessorCount=2 -M:a1-page)
+  test -s "$rel.tmp/target/worker/worker.js" && test -s "$rel.tmp/target/worker/board.js" \
+    && test -s "$rel.tmp/target/worker/a1.js"
+  rm -rf "$rel.tmp/target/worker/compiled" "$rel.tmp/target/worker/board-compiled" "$rel.tmp/target/worker/a1-compiled"
   echo "$sha" > "$rel.tmp/.published"
   rm -rf "$rel" && mv "$rel.tmp" "$rel"
 fi

@@ -80,8 +80,8 @@
     (is (= :explore (:action result)))
     (is (= 7 (get-in result [:world :stocks [6 3]])))
     (is (= 6 (:next-cue result)))
-    (is (= :record-changed (:reason (turn/apply-move board :anna changed-count))))
-    (is (= :trace-action-mismatch (:reason (turn/apply-move board :anna changed-action))))
+    (is (= :invalid-counts-verdict (:reason (turn/apply-move board :anna changed-count))))
+    (is (= :invalid-run-verdict (:reason (turn/apply-move board :anna changed-action))))
     (doseq [[name bad] [[:count changed-count] [:action changed-action]
                         [:completion (assoc-in result [:completion :status] :refused)]
                         [:run (assoc-in result [:verdict :run] :invalid)]
