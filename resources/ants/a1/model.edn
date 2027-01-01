@@ -1,0 +1,42 @@
+;; Provisional starting assumptions from D-ANT-A1-1.
+;; State and cue order: above-empty, above-carrying, below-empty, below-carrying.
+;; B is fixed until transition counts b are learned. Rows are source states.
+{:common
+ {:horizon 2
+  :beta-prior 1
+  :delta-beta 1/4096
+  :preference-extension :repeat-last
+  :carry {:mode :rounded :grid-exponent 8}
+  :carry/b :fixed-reduction
+  :rates {:eta-a 1/4 :eta-c 1/16 :eta-e 1/4
+          :omega-a 255/256 :omega-c 255/256 :omega-d 255/256 :omega-e 255/256}
+  :counts {:a [[8 1 1 1]
+               [1 8 1 1]
+               [1 1 8 1]
+               [1 1 1 8]]
+           :e [2 3 1 2]}}
+
+ :upper
+ {:counts {:d [4 1 2 1] :c [1 5 3 8]}
+  ;; Forage and tend predict the chosen floor and the likely cargo after work.
+  :B [[[1/4 3/4 0 0]
+       [0   1   0 0]
+       [1   0   0 0]
+       [3/4 1/4 0 0]]
+      [[0 0 1/4 3/4]
+       [0 0 0   1]
+       [0 0 1   0]
+       [0 0 3/4 1/4]]]}
+
+ :lower
+ {:counts {:d [1 1 1 1] :c [1 6 6 2]}
+  :stop-test {:statistic :first-state-uncertainty :bound 1/8}
+  ;; Inspect preserves the condition. Work predicts pickup or deposit.
+  :B [[[1 0 0 0]
+       [0 1 0 0]
+       [0 0 1 0]
+       [0 0 0 1]]
+      [[1/4 3/4 0   0]
+       [0   1   0   0]
+       [0   0   1   0]
+       [0   0   3/4 1/4]]]}}
