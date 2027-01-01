@@ -184,9 +184,16 @@ The second build writes `target/worker/board.js`. The worker server serves
 `resources/ants/board-view/board.css`. The one-ant page and the board link
 to each other. Open [the checked board](http://127.0.0.1:8186/board).
 
-The server computes one bounded sequence of rounds. The page reads
-`board/rounds?from=K` starting at revision 1. It plays received rounds
-2.4 seconds apart and waits at the frontier. Pause or use Left and Right
+The server starts with an idle seed 42. The first read of
+`board/rounds?from=K` starts the shared run. Enter a seed and choose
+**New run** to read `board/rounds?seed=N&from=1` and follow the newest
+round. The same seed joins the current run. A different seed can replace
+it after completion or a quiet period. In the meantime the server returns
+409 with the current seed and the remaining wait. The producer waits at
+the requested horizon or when reads stop. The limits are in
+`ants.worker.board-feed/settings` and `ants.worker.board-playback/max-seed`.
+
+The page plays stored rounds 2.4 seconds apart. Pause or use Left and Right
 to inspect a round. Select a name to see that ant's cue before its move,
 the four policies and the checks. The board shows positions after the
 round. The feed supplies rounded display values, not the exact records.

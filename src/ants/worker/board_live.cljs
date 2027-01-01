@@ -78,9 +78,11 @@
   (>= (inc index) (count (:rounds feed))))
 
 (defn- controls! []
-  (let [{:keys [feed index playing error]} @state
-        {:keys [computed cap done stop-reason engine]} feed
+  (let [{:keys [feed index playing error pending]} @state
+        {:keys [computed cap done stop-reason engine seed]} feed
         finished (and (at-end? @state) (playback/finished? feed))]
+    (disable! "new-run" pending)
+    (text! "current-seed" (when (some? seed) (str "Current seed " seed)))
     (disable! "back" (zero? index))
     (disable! "next" (at-end? @state))
     (disable! "play" (or finished (nil? (current)) error))
@@ -97,29 +99,70 @@
 
 (declare schedule!)
 
-(defn- refuse! [message]
-  (reset! state {:feed {} :index 0 :playing false :error message})
+(defn- clear-board! []
   (draw! nil)
+  (text! "status" "")
   (hide! "decision" true)
   (hide! "failures" true)
   (hide! "timing" true)
+  (text! "round" "Round —"))
+
+(defn- refuse! [message]
+  (reset! state {:feed {} :index 0 :playing false :error message})
+  (clear-board!)
   (text! "round" "Refused")
   (controls!))
 
-(defn- fetch! []
-  (let [from (inc (count (get-in @state [:feed :rounds])))]
+(defn- message! [text]
+  (text! "run-message" text)
+  (hide! "run-message" (nil? text)))
+
+(defn- receive! [requested new? status body]
+  (let [page (js->clj body :keywordize-keys true)
+        previous (if new? {} (:feed @state))]
+    (cond
+      (= status 409)
+      (if-let [message (playback/busy-message page)]
+        (do (swap! state assoc :playing false :pending false)
+            (message! message)
+            (schedule!))
+        (refuse! "Invalid board reply."))
+
+      (and (= status 200) (or (nil? requested) (= requested (:seed page))))
+      (if-let [feed (playback/accept previous page)]
+        (let [follow (or new? (:follow @state))
+              index (if follow (max 0 (dec (count (:rounds feed)))) (:index @state))]
+          (when new? (clear-board!))
+          (when (empty? previous) (set! (.-value (element "seed")) (:seed feed)))
+          (swap! state assoc :feed feed :pending false :last-response (js/performance.now)
+                 :index index :follow follow :error nil :playing (or new? (:playing @state)))
+          (when (or new? (empty? (:rounds previous)) (and follow (seq (:rounds page))))
+            (render-round!))
+          (schedule!))
+        (refuse! "Invalid board reply."))
+
+      :else (refuse! "Invalid board reply."))))
+
+(defn- fetch! [seed new?]
+  (let [from (if new? 1 (inc (count (get-in @state [:feed :rounds]))))
+        url (str "board/rounds?" (when (some? seed) (str "seed=" seed "&")) "from=" from)]
     (swap! state assoc :pending true)
-    (-> (js/fetch (str "board/rounds?from=" from) #js {:cache "no-store"})
+    (disable! "new-run" true)
+    (-> (js/fetch url #js {:cache "no-store"})
         (.then (fn [response]
-                 (if (.-ok response) (.json response)
-                     (throw (js/Error. "Could not read rounds.")))))
-        (.then (fn [body]
-                 (if-let [feed (playback/accept (:feed @state) (js->clj body :keywordize-keys true))]
-                   (do (swap! state assoc :feed feed :pending false :last-response (js/performance.now))
-                       (when (= from 1) (render-round!))
-                       (schedule!))
-                   (refuse! "Invalid board reply."))))
+                 (let [status (.-status response)]
+                   (if (or (= status 200) (= status 409))
+                     (.then (.json response) #(receive! seed new? status %))
+                     (throw (js/Error. "Could not read rounds."))))))
         (.catch #(refuse! "Could not read the board feed.")))))
+
+(defn- new-run! [event]
+  (.preventDefault event)
+  (let [seed (.-valueAsNumber (element "seed"))]
+    (when (and (not (:pending @state)) (playback/valid-seed? seed))
+      (js/clearTimeout @timer)
+      (message! nil)
+      (fetch! seed true))))
 
 (defn- step! [delta]
   (let [next-index (+ (:index @state) delta)]
@@ -130,7 +173,7 @@
 
 (defn- schedule! []
   (js/clearTimeout @timer)
-  (let [{:keys [playing pending feed last-response]} @state]
+  (let [{:keys [playing pending feed last-response follow]} @state]
     (when (and (at-end? @state) (playback/finished? feed))
       (swap! state assoc :playing false))
     (controls!)
@@ -139,13 +182,14 @@
         (not (at-end? @state)) (reset! timer (js/setTimeout #(step! 1) 2400))
         (not (playback/finished? feed))
         (let [wait (if (> (:computed feed) (count (:rounds feed)))
-                     0 (max 0 (js/Math.ceil (- 5000 (- (js/performance.now) last-response)))))]
-          (reset! timer (js/setTimeout fetch! wait)))))))
+                     0 (max 0 (js/Math.ceil (- (if follow 700 5000)
+                                               (- (js/performance.now) last-response)))))]
+          (reset! timer (js/setTimeout #(fetch! (:seed feed) false) wait)))))))
 
 (defn- manual! [delta]
   ;; A key at the frontier must not cancel the poll for a missing round.
   (when (get-in @state [:feed :rounds (+ (:index @state) delta)])
-    (swap! state assoc :playing false)
+    (swap! state assoc :playing false :follow false)
     (step! delta)))
 
 (.addEventListener (element "board") "board-select"
@@ -155,12 +199,16 @@
       (decision! (first (filter #(= name (:name %)) workers)) revision (get-in @state [:feed :rounded])))))
 (.addEventListener (element "back") "click" #(manual! -1))
 (.addEventListener (element "next") "click" #(manual! 1))
-(.addEventListener (element "play") "click" #(do (swap! state update :playing not) (schedule!)))
+(.addEventListener (element "play") "click" #(do (message! nil) (swap! state update :playing not) (schedule!)))
+(.addEventListener (element "run") "submit" new-run!)
+(set! (.-min (element "seed")) "0")
+(set! (.-max (element "seed")) (str playback/max-seed))
 (.addEventListener js/document "keydown"
   (fn [event]
-    (case (.-key event)
-      "ArrowLeft" (manual! -1)
-      "ArrowRight" (manual! 1)
-      nil)))
+    (when-not (= (.-target event) (element "seed"))
+      (case (.-key event)
+        "ArrowLeft" (manual! -1)
+        "ArrowRight" (manual! 1)
+        nil))))
 (js/setInterval timing! 1000)
-(fetch!)
+(fetch! nil false)

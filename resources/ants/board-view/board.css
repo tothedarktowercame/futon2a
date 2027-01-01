@@ -88,6 +88,13 @@ button:disabled { color: #566158; cursor: default }
 .checked a { color: var(--green); font-size: .92rem; text-underline-offset: .2em }
 .rules { margin: .55rem 0 1rem; font-size: .94rem }
 .checked .controls { justify-content: flex-start }
+#run { margin-bottom: .7rem }
+#seed { font: inherit; color: inherit; background: #fffdf6; width: 5.5rem; min-height: 40px;
+  padding: .3rem .5rem; border: 1px solid #667564; border-radius: .4rem }
+#new-run { font-size: 1rem }
+#current-seed, #run-message { font-size: .91rem }
+#current-seed { margin-left: .35rem; font-weight: 600 }
+#run-message { color: var(--rust); margin-bottom: .7rem }
 .checked #play { font-size: 1rem; min-width: 5rem }
 .checked #play:enabled { color: white; background: var(--green) }
 #progress { font-size: .91rem; margin-left: .4rem; overflow-wrap: anywhere }

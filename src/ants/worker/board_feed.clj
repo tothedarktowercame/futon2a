@@ -2,6 +2,7 @@
   "One bounded producer of checked board projections. Readers take a single snapshot."
   (:require [ants.board.round :as round]
             [ants.board.world :as world]
+            [ants.worker.board-playback :as playback]
             [ants.worker.board-view :as view]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
@@ -12,7 +13,9 @@
 
 (def settings
   {:seed 42 :size [15 15] :names [:alice :anna :amelia :ava :aurora :abigail]
-   :cap 120 :page-size 20 :rounded 6})
+   :cap 120 :ahead 3 :idle-seconds 20 :page-size 20 :rounded 6})
+
+(def ^:private idle-ns (* 1000000000 (:idle-seconds settings)))
 
 (defn- engine-revision
   "The worker loads a local dependency. Use the v2 pin only when its
@@ -88,62 +91,118 @@
 (defn- stop! [state reason]
   (swap! state assoc :done true :stop-reason reason))
 
-(defn produce!
-  "Run the producer synchronously. Only the current world and latest trials cross rounds."
-  [{:keys [state cap nano-time now]}]
+(defn- remaining-ns [{:keys [last-read]} now]
+  (if last-read (max 0 (- idle-ns (- now last-read))) 0))
+
+(defn- wait-for-read! [state]
+  (.wait state))
+
+(defn- await-demand! [state nano-time]
+  (locking state
+    (loop []
+      (let [{:keys [retired done highest rounds] :as snapshot} @state]
+        (cond
+          (or retired done) false
+          (and (< (count rounds) (+' highest (:ahead settings)))
+               (pos? (remaining-ns snapshot (nano-time)))) true
+          :else (do (wait-for-read! state) (recur)))))))
+
+(defn- produce! [{:keys [cap nano-time now]} state]
   (try
-    (swap! state assoc :started-at (str (now)))
-    (loop [board (world/board (:seed settings) (select-keys settings [:size :names]))
+    (loop [board (world/board (:seed @state) (select-keys settings [:size :names]))
            workers {}]
-      (let [start (nano-time)
-            result (round/run-round board workers)
-            elapsed (quot (- (nano-time) start) 1000000)
-            completed (str (now))
-            projection (project result workers)]
-        (if (and projection (= (inc (:round board)) (:revision projection)))
-          (let [last? (= cap (:revision projection))
-                timed (assoc projection :computed-at completed :compute-ms elapsed)]
-            (swap! state #(-> % (update :rounds conj timed) (assoc :done last?)))
-            (when-not last?
-              (recur (:world result) (:workers result))))
-          (stop! state :invalid-round))))
+      (when (await-demand! state nano-time)
+        (let [start (nano-time)
+              result (round/run-round board workers)
+              elapsed (quot (- (nano-time) start) 1000000)
+              completed (str (now))
+              projection (project result workers)]
+          (if (and projection (= (inc (:round board)) (:revision projection)))
+            (let [last? (= cap (:revision projection))
+                  timed (assoc projection :computed-at completed :compute-ms elapsed)]
+              (locking state
+                (when-not (:retired @state)
+                  (swap! state #(-> % (update :rounds conj timed) (assoc :done last?)))))
+              (when-not last?
+                (recur (:world result) (:workers result))))
+            (stop! state :invalid-round)))))
     (catch Exception _
       (stop! state :round-computation-failed))))
 
+(defn- new-run [{:keys [now engine] :as feed} seed]
+  (let [state (atom {:seed seed :started-at (str (now)) :engine engine
+                     :rounds [] :highest 0 :done false :stop-reason nil})
+        producer (doto (Thread. #(produce! feed state) "ants-board-rounds")
+                   (.setDaemon true))]
+    {:state state :producer producer}))
+
 (defn create
-  "Create an idle feed. The smaller cap is for direct runs in tests."
+  "Create an idle feed. The smaller cap and injectable clocks are for tests."
   ([] (create (:cap settings)))
   ([cap] (create cap {}))
   ([cap {:keys [nano-time now] :or {nano-time #(System/nanoTime) now #(Instant/now)}}]
-   (let [feed {:cap cap :nano-time nano-time :now now
-               :state (atom {:rounds [] :done false :stop-reason nil
-                             :engine (engine-revision) :started-at nil})}]
-     (assoc feed :producer
-            (delay
-              (doto (Thread. #(produce! feed) "ants-board-rounds")
-                (.setDaemon true)
-                (.start)))))))
+   (let [feed {:cap cap :nano-time nano-time :now now :engine (engine-revision)}]
+     (assoc feed :current (atom (new-run feed (:seed settings)))))))
 
-(defn start! [feed]
-  (force (:producer feed)))
+(defn- retire! [{:keys [state producer]}]
+  (locking state
+    (swap! state assoc :retired true)
+    (.notifyAll state))
+  ;; Never join while holding the monitor the producer needs to exit.
+  (.join ^Thread producer))
 
-(defn- parse-from [query]
-  (if (nil? query)
-    1
-    (when-let [[_ n] (re-matches #"from=([0-9]{1,19})" query)]
-      (parse-long n))))
+(defn- parse-query [query]
+  (let [parts (if (nil? query) [] (str/split query #"&" -1))
+        fields (into {} (keep #(some-> (re-matches #"(seed|from)=([0-9]+)" %) (subvec 1))) parts)]
+    (when (= (count parts) (count fields))
+      (let [seed (get fields "seed")
+            from (get fields "from" "1")]
+        (when (and (or (nil? seed) (playback/valid-seed? (parse-long seed)))
+                   (parse-long from))
+          {:seed (some-> seed parse-long) :from (parse-long from)})))))
+
+(defn- page [cap {:keys [rounds] :as snapshot} from]
+  (let [computed (count rounds)
+        start (min computed (max 0 (dec from)))
+        end (min computed (+ start (:page-size settings)))]
+    (assoc (select-keys snapshot [:seed :started-at :engine :done :stop-reason])
+           :size (:size settings)
+           :roster (mapv (comp str/capitalize name) (:names settings))
+           :release-rule (:doc (meta #'round/release-order))
+           :computed computed :cap cap :rounded (:rounded settings)
+           :rounds (subvec rounds start end))))
+
+(defn- read-run! [{:keys [cap nano-time]} {:keys [state producer]} from]
+  (locking state
+    (let [snapshot (swap! state #(-> % (assoc :last-read (nano-time))
+                                     (update :highest max from)))]
+      (when (= Thread$State/NEW (.getState ^Thread producer))
+        (.start ^Thread producer))
+      (.notifyAll state)
+      (page cap snapshot from))))
+
+(defn- request! [{:keys [current nano-time] :as feed} {:keys [seed from]}]
+  ;; Serialize handoffs and reads. Only the producer and its readers share state.
+  (locking current
+    (let [run @current
+          snapshot @(:state run)
+          remaining (remaining-ns snapshot (nano-time))]
+      (cond
+        (or (nil? seed) (= seed (:seed snapshot)))
+        [200 (read-run! feed run from)]
+
+        (or (:done snapshot) (zero? remaining))
+        (do (retire! run)
+            (let [next-run (reset! current (new-run feed seed))]
+              [200 (read-run! feed next-run from)]))
+
+        :else
+        [409 (assoc (select-keys snapshot [:seed :started-at])
+                    :retry-after-s (quot (+ remaining 999999999) 1000000000))]))))
 
 (defn response [feed query]
-  (if-let [from (parse-from query)]
-    (let [{:keys [rounds] :as snapshot} @(:state feed)
-          computed (count rounds)
-          start (min computed (max 0 (dec from)))
-          end (min computed (+ start (:page-size settings)))]
-      [200 (json/write-str
-            (assoc snapshot
-                   :seed (:seed settings) :size (:size settings)
-                   :roster (mapv (comp str/capitalize name) (:names settings))
-                   :release-rule (:doc (meta #'round/release-order))
-                   :computed computed :cap (:cap feed) :rounded (:rounded settings)
-                   :rounds (subvec rounds start end)))])
-    [400 (json/write-str {:error "Use from= followed by a nonnegative whole round number."})]))
+  (if-let [request (parse-query query)]
+    (let [[status body] (request! feed request)]
+      [status (json/write-str body)])
+    [400 (str "Use seed= followed by a whole number from 0 to " playback/max-seed
+              " and from= followed by a nonnegative whole round number.")]))

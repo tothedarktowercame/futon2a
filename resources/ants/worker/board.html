@@ -14,6 +14,13 @@
       <a href="./">Alice on two tiles</a>
     </header>
     <p class="rules">The Clojure engine <span id="engine"></span> on the server computes each ant’s choice in a checked trial. All ants sense the board at round start, before any new marks. The world applies moves in roster order, moves explorers along their heading, marks loaded returns and fades marks each round.</p>
+    <form id="run" class="controls">
+      <label for="seed">Seed</label>
+      <input id="seed" type="number" step="1" required>
+      <button id="new-run" type="submit" disabled>New run</button>
+      <span id="current-seed"></span>
+    </form>
+    <p id="run-message" role="status" hidden></p>
     <div class="controls">
       <button id="back" aria-label="Previous round" aria-keyshortcuts="ArrowLeft" disabled>←</button>
       <span id="round">Round —</span>

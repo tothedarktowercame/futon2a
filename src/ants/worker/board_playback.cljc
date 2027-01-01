@@ -3,6 +3,19 @@
   (:require [ants.worker.board-view :as view]
             [clojure.string :as str]))
 
+(def max-seed 9999)
+
+(defn valid-seed? [seed]
+  (and (nat-int? seed) (<= seed max-seed)))
+
+(defn- instant?* [value]
+  (and (string? value) (re-matches #"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z" value)))
+
+(defn busy-message [{:keys [seed started-at retry-after-s]}]
+  (when (and (valid-seed? seed) (instant?* started-at) (pos-int? retry-after-s))
+    (str "Seed " seed " is being watched. Try again in " retry-after-s
+         (if (= 1 retry-after-s) " second" " seconds") " if no one reads it again.")))
+
 (defn cue-text [cue]
   (str (get ["Home" "Open ground" "Food" "Trail"] (mod cue 4))
        (if (< cue 4) " · Empty" " · Carrying food")))
@@ -46,7 +59,7 @@
 
 (defn- valid-round? [revision roster size {:keys [frame workers computed-at compute-ms] :as row}]
   (and (= revision (:revision row) (:round frame))
-       (string? computed-at) (re-matches #"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z" computed-at)
+       (instant?* computed-at)
        (nat-int? compute-ms)
        (view/valid? frame) (= size [(:width frame) (:height frame)])
        (vector? workers) (= roster (mapv :name workers) (mapv :name (:ants frame)))
@@ -57,7 +70,8 @@
   [previous {:keys [rounds computed cap done rounded roster size] :as page}]
   (let [received (count (:rounds previous))
         end (+ received (count rounds))]
-    (when (and (vector? rounds) (nat-int? computed) (pos-int? cap)
+    (when (and (valid-seed? (:seed page)) (instant?* (:started-at page))
+               (vector? rounds) (nat-int? computed) (pos-int? cap)
                (<= end computed cap) (<= (get previous :computed 0) computed)
                (boolean? done) (nat-int? rounded) (vector? roster) (seq roster)
                (or (nil? (:stop-reason page)) (string? (:stop-reason page)))

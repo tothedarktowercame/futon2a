@@ -94,7 +94,7 @@
     (not= "GET" method) [405 "text/plain" "GET only"]
     (= path "/board/rounds")
     (let [[status body] (feed/response board query)]
-      [status "application/json" body])
+      [status (if (= status 400) "text/plain" "application/json") body])
     (= path "/episode")
     (let [[status body] (episode-response query)]
       [status "application/json" body])
@@ -125,5 +125,4 @@
   (let [server (HttpServer/create (InetSocketAddress. "127.0.0.1" port) 0)]
     (.createContext server "/" (reify HttpHandler (handle [_ request] (serve! request))))
     (.start server)
-    (feed/start! board)
     (println (str "Alice is at http://127.0.0.1:" port "/"))))
