@@ -58,28 +58,34 @@
                  :habit (if (and (pos? e-w) (pos? e-r)) (Math/log (/ e-w e-r)) 0.0)}
          :g-gap (- (double (:G winner)) (double (:G runner)))}))))
 
-(defn- raw-difference
-  "One part's difference, signed so a winner-favouring value reads naturally
-  ('risk was 0.31 lower', 'novelty was 0.05 higher')."
-  [{:keys [winner runner]} part]
-  (double
-   (case part
-     :risk (- (risk-key runner) (risk-key winner))
-     :ambiguity (- (ambiguity-key runner) (ambiguity-key winner))
-     :novelty (- (novelty-key winner) (novelty-key runner))
-     :free-energy (- (:F runner) (:F winner))
-     :habit 0.0)))
-
 (def ^:private part-names
   {:risk "risk" :ambiguity "ambiguity" :novelty "novelty" :free-energy "F" :habit "habit E"})
 
+(def ^:private shown-decimals
+  "The sentence is read, not checked: three decimals. The table keeps the feed's six."
+  3)
+
+(defn- direction
+  "How the winner's value compares with the runner-up's, in words."
+  [{:keys [winner runner habits]} part]
+  (let [[w r] (case part
+                :risk [(risk-key winner) (risk-key runner)]
+                :ambiguity [(ambiguity-key winner) (ambiguity-key runner)]
+                :novelty [(novelty-key winner) (novelty-key runner)]
+                :free-energy [(:F winner) (:F runner)]
+                :habit [(:winner habits) (:runner habits)])
+        d (- (double w) (double r))]
+    (str (part-names part) " " (fixed shown-decimals (Math/abs d)) (if (pos? d) " higher" " lower"))))
+
 (defn explain
   "One sentence saying why the chosen action won, comparing it with the
-  runner-up by Q(π). Every number comes from the row's :variables."
+  runner-up by Q(π). Each difference is sorted by the way it moves the
+  winner's log-weight under the engine's formula: for it, or against it.
+  Every number comes from the row's :variables."
   [variables rounded]
-  (when-let [{:keys [winner runner parts g-gap habits] :as compared} (contributions variables)]
+  (when-let [{:keys [winner runner parts g-gap] :as compared} (contributions variables)]
     (let [tolerance (Math/pow 10 (- rounded))
-          number #(fixed rounded %)
+          number #(fixed shown-decimals %)
           q-w (double (qpi-key winner))
           q-r (double (qpi-key runner))
           winner-name (str/capitalize (:action winner))
@@ -87,40 +93,17 @@
       (if (<= (Math/abs (- q-w q-r)) tolerance)
         (str winner-name " and " runner-name " are tied within rounding (Q(π) "
              (number q-w) " each); their G differs by " (number (Math/abs g-gap)) ".")
-        (let [primary (key (first (sort-by (comp - val) parts)))
-              gap (Math/abs (raw-difference compared primary))
-              clause (case primary
-                       :risk (str "its risk was " (number gap) " lower")
-                       :ambiguity (str "its ambiguity was " (number gap) " lower")
-                       :novelty (str "its novelty was " (number gap) " higher")
-                       :free-energy (str "its free energy F was " (number gap) " lower")
-                       :habit (str "its habit E was stronger (" (number (:winner habits))
-                                   " vs " (number (:runner habits)) ")"))
-              quiet-threshold 0.02
-              rest-parts (remove #(= primary %) [:risk :ambiguity :novelty])
-              quiet (filter #(<= (Math/abs (raw-difference compared %)) quiet-threshold)
-                            rest-parts)
-              loud (remove #(<= (Math/abs (raw-difference compared %)) quiet-threshold)
-                           rest-parts)
-              quiet-clause (when (seq quiet)
-                             (str (str/join " and " (map part-names quiet))
-                                  " differ by less than " (number quiet-threshold)))
-              loud-clauses (map (fn [part]
-                                  (let [d (raw-difference compared part)]
-                                    (str "its " (part-names part) " was " (number (Math/abs d))
-                                         (if (pos? d)
-                                           (if (= part :novelty) " higher" " lower")
-                                           (if (= part :novelty) " lower" " higher")))))
-                                loud)
-              g-note (when (pos? g-gap)
-                       (let [overcame (if (> (:habit parts) (:free-energy parts))
-                                        (str "habit E (" (number (:winner habits))
-                                             " vs " (number (:runner habits)) ")")
-                                        (str "lower F (" (number (:F winner))
-                                             " vs " (number (:F runner)) ")"))]
-                         (str "G alone favoured " runner-name " (" (number (:G runner))
-                              " vs " (number (:G winner)) "); " overcame " outweighed it.")))]
-          (str winner-name " won (Q(π) " (number q-w) " vs " runner-name " " (number q-r) "): "
-               clause (when (or quiet-clause (seq loud-clauses))
-                        (str "; " (str/join "; " (filter some? (concat loud-clauses [quiet-clause])))))
-               (if g-note (str " " g-note) ".")))))))
+        (let [ordered (sort-by (comp - #(Math/abs (double %)) val) parts)
+              side (fn [pred] (->> ordered
+                                   (filter #(and (> (Math/abs (double (val %))) tolerance) (pred (val %))))
+                                   (map #(direction compared (key %)))))
+              for-it (side pos?)
+              against (side neg?)
+              beta (double (:β variables))]
+          (str winner-name " won (Q(π) " (number q-w) " vs " runner-name " " (number q-r) "). "
+               "For it: " (str/join ", " for-it) "."
+               (when (seq against) (str " Against it: " (str/join ", " against) "."))
+               " Net G " (number (Math/abs g-gap)) (if (pos? g-gap) " higher" " lower")
+               (when (not= 1.0 beta) (str ", which Q(π) divides by β " (number beta)))
+               (when (pos? g-gap) (str "; G alone favoured " runner-name))
+               "."))))))
