@@ -17,16 +17,18 @@
                   (assoc-in [:counts :e] [1 3 1 1]))]
     (assoc model :novelty (novelty-weights (get-in model [:counts :a])))))
 
-(defn episode []
-  (let [states (atom [])
-        result (demo/run-trial demo/default-seed (episode-model)
-                               {:on-start #(swap! states conj %)
-                                :on-step (fn [{:keys [enacted-index world-after]}]
-                                           (when (some? enacted-index)
-                                             (swap! states conj world-after)))})]
-    (when-not (= :ok (:status result))
-      (throw (ex-info "Ant episode did not complete" (select-keys result [:stage :reason]))))
-    (assoc result :worlds @states)))
+(defn episode
+  ([] (episode demo/default-seed))
+  ([seed]
+   (let [states (atom [])
+         result (demo/run-trial seed (episode-model)
+                                {:on-start #(swap! states conj %)
+                                 :on-step (fn [{:keys [enacted-index world-after]}]
+                                            (when (some? enacted-index)
+                                              (swap! states conj world-after)))})]
+     (when-not (= :ok (:status result))
+       (throw (ex-info "Ant episode did not complete" (select-keys result [:stage :reason]))))
+     (assoc result :worlds @states))))
 
 (defn- row [id file line engine step value exercised? note]
   {:id id :file file :line line :engine engine :step step

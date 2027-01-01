@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alice · Ant field notebook</title>
+  <link rel="stylesheet" href="worker.css">
+  <script defer src="worker.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Active inference · A0</p>
+      <h1>Alice <span>Worker ant</span></h1>
+      <p>Each run is computed on this server by the exact engine and checked before display.</p>
+    </header>
+    <div class="layout">
+      <section class="scene" aria-label="Alice’s world">
+        <div class="board" id="board" data-tile="home" role="img" aria-label="Home and food">
+          <div class="burrow"></div>
+          <div class="food"><i></i><i></i><i></i></div>
+          <div class="trail"></div>
+          <div class="ant">
+            <div class="legs"></div><div class="body"></div><div class="head"></div>
+            <div class="cargo"></div>
+          </div>
+          <div class="labels"><span>Home</span><span>Food</span></div>
+        </div>
+        <div class="readout">
+          <h2 id="position">Alice at home</h2>
+          <p id="event"></p>
+          <ol id="timeline" aria-label="Episode steps">
+            <li>Start</li><li>Move 1</li><li>Move 2</li>
+          </ol>
+        </div>
+        <form id="controls">
+          <label for="seed">Seed</label>
+          <input id="seed" name="seed" value="42" required pattern="-?[0-9]{1,19}" autocomplete="off">
+          <button type="submit" id="run">Run</button>
+          <button type="button" id="pause" disabled>Pause</button>
+          <button type="button" id="step" disabled>Step</button>
+          <button type="button" id="replay" disabled>Replay</button>
+        </form>
+        <p id="status" role="status">Ready to run.</p>
+        <p class="hint">Run computes a fresh trial. Step and Replay use the fetched trace. The seed can change cues and pickup.</p>
+        <a id="download" download="alice-replay.json" hidden>Download replay · JSON ↓</a>
+      </section>
+      <section class="inspector" aria-labelledby="heading">
+        <h2 id="heading">Step inspector</h2>
+        <p class="hint">Plans in order · FF, FR, RF, RR. F means forage and R means return. Open a row for exact values.</p>
+        <p class="hint">States · home empty, at food, carrying, home delivered. Cues · home, food, cargo, delivery. B lists forage then return.</p>
+        <div id="rows"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

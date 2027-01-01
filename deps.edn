@@ -33,6 +33,15 @@
                           futon2/generic {:local/root "../futon2/generic"}
                           org.clojure/data.json {:mvn/version "2.5.2"}}
            :main-opts ["-m" "ants.v2.main"]}
+  :worker {:replace-paths ["src" "resources"]
+           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}
+                          futon2/generic {:local/root "../futon2/generic"}
+                          org.clojure/data.json {:mvn/version "2.5.2"}}
+           :main-opts ["-m" "ants.worker.server"]}
+  :worker-build {:replace-paths ["src"]
+                 :replace-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
+                                com.google.javascript/closure-compiler {:mvn/version "v20261021"}}
+                 :main-opts ["-m" "cljs.main" "-co" "worker.edn" "-c" "ants.worker.ui"]}
   :v3    {:replace-paths ["src"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}}
           :main-opts ["-m" "ants.v3.inspect"]}

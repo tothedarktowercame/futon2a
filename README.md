@@ -144,6 +144,41 @@ next action. Here the ant forages, picks up food and returns to deliver it.
 At finish the ant learns A, C, D and E counts. B stays fixed. The episode
 ends there, so the updated counts show learning for a future run.
 
+### Alice in the browser
+
+With the sibling `../futon2/generic` checkout and JDK 21, build the viewer
+once, then start the single-request service from the repository root.
+
+```sh
+clojure -J-XX:ActiveProcessorCount=2 -M:worker-build
+clojure -J-XX:ActiveProcessorCount=2 -M:worker
+```
+
+Open [Alice](http://127.0.0.1:8186/) and stop the service with Ctrl-C.
+The build uses the plain ClojureScript compiler through the Clojure CLI.
+It writes the optimized script to `target/worker/worker.js`. The service
+serves it with the local HTML and CSS from `resources/ants/worker`.
+
+The page fetches a checked seed-42 episode and pauses at its first cue.
+Run computes a fresh episode. Step, Pause, Resume and Replay use the
+fetched trace. The downloaded JSON carries a replay label and both
+original verdicts. The signed 64-bit seed can change the sensor noise,
+pickup outcome and decisions. Seed 2 starts with a food cue at home.
+
+The service checks the record and matches the observation and action
+trace before releasing any steps. Open a row for exact values. State
+order is home empty, at food, carrying, home delivered. Cue order is
+home, food, cargo, delivery. B lists forage then return, each with a
+row per starting state. Learning counts appear at finish. The base URL
+and fragment IDs are in `src/ants/worker/view.cljc`. The supplement
+anchors are planned.
+
+```sh
+clojure -J-XX:ActiveProcessorCount=2 -X:worker:v2-test :dirs '["test/ants/worker" "test/ants/v2"]'
+```
+
+### Wire format
+
 The `--variables` model has unequal habits and nonzero novelty. The stdin
 example below uses the original bundled model with equal habits and zero
 novelty.

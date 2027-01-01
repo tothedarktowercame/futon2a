@@ -1,0 +1,5 @@
+{:output-to "target/worker/worker.js"
+ :output-dir "target/worker/compiled"
+ :optimizations :advanced
+ :parallel-build false
+ :language-out :ecmascript-next}

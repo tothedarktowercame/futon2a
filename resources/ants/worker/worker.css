@@ -1,0 +1,131 @@
+* { box-sizing: border-box }
+:root {
+  font: 16px/1.45 system-ui, sans-serif;
+  color: #242f26;
+  background: #f7f5eb;
+  --green: #214e3c;
+  --rust: #943d1c;
+  --line: #d7d9ca;
+}
+body, h1, h2, h3, p { margin: 0 }
+main { width: min(1120px, 92%); margin: 2rem auto 4rem }
+header { padding-bottom: 1.5rem }
+.eyebrow, h3, .labels {
+  font: 700 .77rem/1.4 system-ui, sans-serif;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.eyebrow, h3 { color: var(--rust) }
+h1, h2 { font-family: Georgia, serif; font-weight: normal }
+h1 { font-size: clamp(2.6rem, 6vw, 4rem); line-height: 1.12; margin: .25rem 0 .65rem }
+h1 span { color: var(--green); font: 500 1rem system-ui; margin-left: .4rem }
+h2 { font-size: 1.65rem; line-height: 1.2 }
+.layout { display: grid; grid-template-columns: 1fr 1.18fr; gap: 5%; align-items: start }
+.layout > * { min-width: 0 }
+.scene { position: sticky; top: 1rem }
+.board {
+  height: clamp(180px, 22vw, 265px);
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  background:
+    radial-gradient(#72562d24 1px, transparent 1.6px) 0 0/13px 15px,
+    radial-gradient(#fff6ceaa 1px, transparent 1.6px) 8px 7px/17px 19px,
+    linear-gradient(120deg, #eacb8b, #f1dfb2 53%, #edd29b);
+  box-shadow: inset 0 0 0 1px #684a1a1c;
+}
+.labels { display: flex; position: absolute; bottom: 10%; width: 100%; color: #5a3924 }
+.labels span { width: 50%; text-align: center }
+.burrow, .food, .ant { position: absolute; top: 47%; transform: translate(-50%, -50%) }
+.burrow {
+  left: 25%; width: 32%; height: 36%; border-radius: 50%;
+  background: radial-gradient(ellipse, #38291d 0 39%, #754329 42% 52%, #ad6d3e 55% 61%, #ca965c 68%, transparent 71%);
+  box-shadow: 0 8px 10px -8px #91552a;
+}
+.trail { position: absolute; left: 39%; width: 23%; top: 46%; border-top: 3px dotted #ad8856 }
+.food { left: 75%; width: 76px; height: 54px }
+.food i, .cargo {
+  position: absolute; width: 32px; height: 22px; background: #f6a526;
+  border: 2px solid #9a5c1c; border-radius: 65% 35% 55% 45%;
+  box-shadow: inset 1px 4px #ffcf6d, 1px 3px #8e571c44;
+}
+.food i:first-child { left: 9px; top: 6px; transform: rotate(-35deg) }
+.food i:nth-child(2) { right: 6px; top: 11px; transform: rotate(38deg) }
+.food i:last-child { left: 24px; top: 29px; transform: rotate(-5deg) }
+.board[data-tile="food"] .ant { left: 75%; transform: translate(-50%, -50%) rotate(180deg) }
+.board[data-carrying="true"] .food, .board[data-delivered="true"] .food { visibility: hidden }
+.board[data-delivered="true"] .food { left: 25%; visibility: visible }
+.ant {
+  top: 22%; left: 25%; width: 68px; height: 42px;
+  transition: left .65s ease-in-out, transform .55s ease-in-out;
+  filter: drop-shadow(0 3px 1px #51301233);
+}
+.ant .head, .ant .body, .ant .body::before {
+  position: absolute; background: #211f1a; border-radius: 50%;
+  box-shadow: inset 2px 3px 0 #50493b;
+}
+.ant .head { right: 1px; top: 11px; width: 21px; height: 21px }
+.ant .body { width: 20px; height: 14px; left: 26px; top: 14px }
+.ant .body::before { content: ""; left: -26px; top: -5px; width: 28px; height: 24px }
+.legs, .legs::before, .legs::after {
+  position: absolute; width: 3px; height: 42px;
+  background: #211f1a; border-radius: 3px;
+}
+.legs { left: 36px }
+.legs::before, .legs::after { content: ""; left: 0; transform: rotate(42deg) }
+.legs::after { transform: rotate(-42deg) }
+.head::before, .head::after {
+  content: ""; position: absolute; border-top: 2px solid; width: 19px; height: 10px;
+  left: 13px; top: -4px; transform: rotate(-38deg); border-radius: 60%;
+}
+.head::after { top: 13px; transform: rotate(38deg) scaleY(-1) }
+.cargo { display: none; right: -25px; top: 12px; width: 22px; height: 16px }
+.board[data-carrying="true"] .cargo { display: block }
+.readout { padding: 1.15rem 0 }
+#event { margin: .3rem 0 .9rem; min-height: 1.5em }
+#timeline { display: flex; padding: 0; margin: 0; list-style: none; gap: .4rem }
+#timeline li { flex: 1; border-top: 3px solid var(--line); padding-top: .35rem; font-size: .85rem }
+#timeline [aria-current] { border-color: var(--rust); font-weight: bold; color: var(--rust) }
+#controls { display: flex; gap: .45rem; flex-wrap: wrap; align-items: center }
+input, button {
+  font: inherit; border-radius: .45rem; padding: .5rem .85rem; min-height: 44px;
+  border: 1px solid #8a9387; background: transparent; color: inherit;
+}
+input { background: white; width: 5.2rem }
+button { cursor: pointer; font-weight: 600 }
+button:hover:enabled { background: #e2e8dd }
+#run { background: var(--green); color: white; border-color: var(--green) }
+#run:hover:enabled { background: #123523 }
+button:disabled { cursor: default; opacity: .53 }
+:focus-visible { outline: 3px solid #9c4600; outline-offset: 3px }
+#status { font-weight: 600; margin-top: 1rem; overflow-wrap: anywhere }
+.hint { color: #515c51; font-size: .91rem; margin: .45rem 0 .7rem }
+a { color: var(--green); text-underline-offset: .2em }
+h3 { margin: 1.4rem 0 .45rem }
+details { border-top: 1px solid var(--line); overflow-wrap: anywhere }
+summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 1rem; gap: .6rem; padding: .8rem 0; cursor: pointer }
+summary::-webkit-details-marker { display: none }
+summary::after { content: "+"; color: var(--green); font-size: 1.25rem }
+details[open] summary::after { content: "−" }
+.term, .value { font-weight: 600 }
+.meaning { display: block; font-size: .84rem; color: #515c51; font-weight: normal }
+.value { font-size: .91rem; text-align: right; align-self: center; font-variant-numeric: tabular-nums }
+.sub { margin-left: 1rem }
+.exact { background: #eeeee3; padding: .8rem; margin-bottom: .85rem; border-radius: .4rem }
+.exact pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .81rem }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 2rem }
+  .scene { position: static }
+  main { margin-top: 1.25rem; max-width: 630px }
+  .board { height: 200px }
+}
+@media (max-width: 480px) {
+  #controls { display: grid; grid-template-columns: auto 1fr 1fr 1fr }
+  #seed { width: 100%; min-width: 0; grid-column: span 2 }
+  #pause { grid-column: span 2 }
+  button { padding: .5rem .4rem }
+  .board { height: 175px }
+  .ant { scale: .8 }
+  summary { gap: .4rem }
+}
+@media (prefers-reduced-motion: reduce) { .ant { transition: none } }
