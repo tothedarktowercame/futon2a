@@ -19,8 +19,8 @@
 
 (defn first-prior
   "Project the upper count-derived D through A before the first upper observation."
-  [counts]
-  (let [upper (generic/model-from-counts (model/input :upper counts))]
+  [config counts]
+  (let [upper (generic/model-from-counts (model/input config :upper counts))]
     (if (= :ok (:status upper))
       (handoff 0 (belief/predicted-outcomes upper (:D upper)))
       upper)))
@@ -36,7 +36,7 @@
 (defn next-prior
   "Read the rational handoff after an active upper turn. Use the same assembly
   as finish, including the complete posterior rather than the chosen action."
-  [{:keys [model t observations record record-options phase counts-source]}]
+  [config {:keys [model t observations record record-options phase counts-source]}]
   (let [step (when (pos-int? t) (get-in record [:step (dec t)]))]
     (if-not (and (= :active phase) step (= t (count observations)))
       {:status :refused :reason :missing-upper-turn}
@@ -46,7 +46,7 @@
         (if (:status assembled)
           assembled
           (or (when (= 1 t)
-                (compare-handoff 0 (first-prior counts-source) (:handedFirst assembled)))
+                (compare-handoff 0 (first-prior config counts-source) (:handedFirst assembled)))
               (when-not (:handed-valid? assembled)
                 {:status :refused :reason :invalid-handoff :index t})
               (handoff t (:handedDown assembled))))))))

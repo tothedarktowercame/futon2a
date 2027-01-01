@@ -12,13 +12,28 @@
 
 (defn start
   "An opening snapshot. No trials are run until advance."
-  [seed]
-  {:world (world/start seed) :counts model/initial-counts :next-reading 0 :round 0})
+  ([seed] (start (model/default-configuration) seed))
+  ([config seed]
+   {:config config :world (world/start seed) :counts (model/initial-counts config)
+    :next-reading 0 :round 0}))
 
 (def ^:private labels (mapv name world/observation-order))
 
 (defn- fraction [x]
   (if (ratio? x) (str x) (str x "/1")))
+
+(defn- level-settings [config level]
+  (let [{:keys [counts rates beta-prior stop-test]} (model/input config level)
+        {:keys [a c d e]} counts]
+    ;; Preserve every cell, even when a caller changes a single sensor entry.
+    (cond-> {:c (mapv fraction c) :d (mapv fraction d) :e (mapv fraction e)
+             :a {:diagonal (mapv #(fraction (get-in a [% %])) (range (count a)))
+                 :off-diagonal (mapv (fn [i row]
+                                       (mapv fraction (concat (take i row) (drop (inc i) row))))
+                                     (range) a)}
+             :beta-prior (fraction beta-prior)
+             :rates (update-vals rates fraction)}
+      stop-test (assoc :stop-bound (fraction (:bound stop-test))))))
 
 (defn- exact [x]
   {:value (double x) :exact (fraction x)})
@@ -144,16 +159,17 @@
 (defn row
   "Project a finished round against its opening snapshot or preceding round.
   Only a successful independent audit releases the timeline and events."
-  [result previous]
-  (let [previous (or (:previous previous) previous (start (get-in result [:world :seed])))
+  [config result previous]
+  (let [previous (or (:previous previous) previous (start config (get-in result [:world :seed])))
         before (:world previous)
         base {:seed (:seed before) :round (inc (:round previous)) :name "Alice"
+              :settings {:upper (level-settings config :upper) :lower (level-settings config :lower)}
               :before (snapshot before) :after (snapshot before) :events [] :steps []
               :timings (if-let [ms (get-in result [:timings :round-ms])] {:round ms} {})}
         projection
         (if (not= :ok (:status result))
           (assoc base :status (:status result) :reason (:reason result))
-          (let [[audit check-ms] (measured #(check/check-round previous result))
+          (let [[audit check-ms] (measured #(check/check-round config previous result))
                 checked (-> base (assoc :check audit) (assoc-in [:timings :check] check-ms))]
             (if (= :valid (:status audit))
               (let [[steps display-ms] (measured #(timeline (:records result)))]
@@ -169,12 +185,12 @@
 (defn advance
   "Run exactly one round, returning a new snapshot with :row and the last
   checked :previous for continuation. A failed round leaves the opening intact."
-  [{:keys [world counts next-reading previous] :as run}]
+  [{:keys [config world counts next-reading previous] :as run}]
   (let [result (if previous
-                 (round/run-round previous)
-                 (round/run-round world (:upper counts) (:lower counts) next-reading))
-        shown (row result (or previous run))]
+                 (round/run-round config previous)
+                 (round/run-round config world (:upper counts) (:lower counts) next-reading))
+        shown (row config result (or previous run))]
     (if (= "ok" (get shown "status"))
-      (assoc (select-keys result [:world :counts :next-reading])
+      (assoc (select-keys result [:world :counts :next-reading]) :config config
              :round (get shown "round") :previous (assoc result :round (get shown "round")) :row shown)
       (assoc run :row shown))))

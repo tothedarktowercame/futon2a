@@ -76,7 +76,7 @@
 (deftest bad-counts-and-refusals-release-no-timeline
   (let [[initial one] @runs
         changed (update-in (:previous one) [:counts :lower :d 0] + 1/256)
-        row (feed/row changed initial)]
+        row (feed/row (:config initial) changed initial)]
     (is (= "invalid" (get row "status")))
     (is (= "failed" (get-in row ["check" "parts" "chains" "status"])))
     (is (= "outgoing-counts" (get-in row ["check" "parts" "chains" "reason"])))
@@ -89,6 +89,31 @@
         (is (= (name status) (get-in run [:row "status"])))
         (is (= "planted" (get-in run [:row "reason"])))
         (is (= [] (get-in run [:row "steps"]) (get-in run [:row "events"])))))))
+
+(deftest default-rows-match-the-committed-trace
+  (let [[initial one two] @runs
+        excluded ["timings" "computed-at" "engine" "settings"]]
+    (doseq [run [one two]]
+      (let [row (:row run)
+            path (str "test/resources/ants/a1/row-seed24-round" (:round run) ".json")
+            stored (json/read-str (slurp path))]
+        (is (= (apply dissoc stored excluded) (apply dissoc row excluded)))
+        (is (= (:config initial) (:config run)))
+        (is (= (get-in one [:row "settings"]) (get row "settings")))
+        (is (not (contains? row "changed")))))
+    (let [settings (get-in one [:row "settings"])
+          upper (get settings "upper")
+          lower (get settings "lower")]
+      (is (= ["4/1" "1/1" "2/1" "1/1"] (get upper "d")))
+      (is (= ["1/1" "6/1" "6/1" "2/1"] (get lower "c")))
+      (is (= ["2/1" "3/1" "1/1" "2/1"] (get lower "e")))
+      (is (= (vec (repeat 4 "8/1")) (get-in upper ["a" "diagonal"])))
+      (is (= (vec (repeat 4 ["1/1" "1/1" "1/1"])) (get-in upper ["a" "off-diagonal"])))
+      (is (= "1/1" (get upper "beta-prior")))
+      (is (= "1/8" (get lower "stop-bound")))
+      (is (not (contains? upper "stop-bound")))
+      (is (= "1/4" (get-in lower ["rates" "eta-a"])))
+      (is (= "255/256" (get-in upper ["rates" "omega-e"]))))))
 
 (deftest every-variable-links-to-the-supplement
   (let [file (io/file "../futon2/holes/wm-aif-variables.json")]

@@ -3,14 +3,14 @@
             [ants.a1.lower :as lower]
             [ants.a1.model :as model]
             [ants.a1.world :as world]
-            [clojure.edn :as edn]
-            [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
             [futon2.aif.generic.model :as generic]
             [futon2.aif.generic.rollout-record :as rollout]
             [futon2.aif.generic.trial :as trial]))
 
-(def upper (:upper model/initial-counts))
+(def config (model/default-configuration))
+
+(def upper (:upper (model/initial-counts config)))
 
 (defn- step [state cue]
   (let [result (trial/step 8 state (generic/received :said cue))]
@@ -18,12 +18,12 @@
     (:state result)))
 
 (defn- upper-run [counts]
-  (let [initial (trial/begin (model/input :upper counts))
+  (let [initial (trial/begin (model/input config :upper counts))
         first-turn (step initial 0)
         second-turn (step first-turn 1)
-        priors [(link/first-prior counts)
-                (link/next-prior first-turn)
-                (link/next-prior second-turn)]
+        priors [(link/first-prior config counts)
+                (link/next-prior config first-turn)
+                (link/next-prior config second-turn)]
         {:keys [record verdict]} (trial/finish (step second-turn 3))]
     (is (= :valid (:run verdict) (get-in verdict [:counts :QCountsValid])))
     (is (= {:status :ok} (link/check-handoffs priors record)))
@@ -36,19 +36,18 @@
     {:turn first-turn :priors priors :record record}))
 
 (deftest opening-prediction-from-the-counts
-  (let [data (edn/read-string (slurp (io/resource "ants/a1/model.edn")))
-        a (get-in data [:common :counts :a])
-        d (get-in data [:upper :counts :d])
+  (let [a (get-in config [:common :counts :a])
+        d (get-in config [:upper :counts :d])
         expected (mapv (fn [column]
                          (reduce + (map (fn [weight row]
                                           (* (/ weight (reduce + d))
                                              (/ (row column) (reduce + row))))
                                         d a)))
                        (range 4))
-        prior (link/first-prior upper)]
+        prior (link/first-prior config upper)]
     (is (= [36/88 15/88 22/88 15/88] expected prior))
     (is (= 1 (reduce + prior)))
-    (is (not= prior (link/first-prior (assoc upper :d [1 1 1 1]))))))
+    (is (not= prior (link/first-prior config (assoc upper :d [1 1 1 1]))))))
 
 (deftest weighted-prediction-uses-both-supported-policies
   (let [{:keys [turn priors record]} (upper-run (assoc upper :e [3 0 1 0]))
@@ -68,7 +67,7 @@
     (testing "changing only the selected label on the assembled step"
       (with-redefs [rollout/assemble-step (fn [& args]
                                             (assoc (apply assemble args) :action 1))]
-        (is (= expected (link/next-prior turn)))))
+        (is (= expected (link/next-prior config turn)))))
     (testing "altering the policy weights changes the actual posterior and forecast"
       (let [other (upper-run (assoc upper :e [1 0 3 0]))]
         (is (not= (get-in record [:step 0 :posterior])
@@ -77,9 +76,9 @@
 
 (deftest checked-handoffs-start-lower-trials-and-reject-mismatches
   (let [{:keys [priors record turn]} (upper-run upper)
-        counts (:lower model/initial-counts)]
+        counts (:lower (model/initial-counts config))]
     (doseq [prior (take 2 priors)]
-      (let [result (lower/run (world/start 42) counts prior 0)]
+      (let [result (lower/run config (world/start 42) counts prior 0)]
         (is (= :ok (:status result)))
         (is (= :valid (get-in result [:verdict :run])
                (get-in result [:verdict :counts :QCountsValid])))
@@ -97,27 +96,27 @@
       (with-redefs [rollout/assemble-step (fn [& args]
                                             (assoc (apply assemble args) :handedFirst [1 0 0 0]))]
         (is (= {:status :refused :reason :inconsistent-handoff :index 0}
-               (link/next-prior turn))))
+               (link/next-prior config turn))))
       (with-redefs [rollout/assemble-step (fn [& args]
                                             (dissoc (apply assemble args) :handedDown))]
         (is (= {:status :refused :reason :missing-handoff :index 1}
-               (link/next-prior turn)))))))
+               (link/next-prior config turn)))))))
 
-(def lower-counts (:lower model/initial-counts))
+(def lower-counts (:lower (model/initial-counts config)))
 
 (defn- soft-run []
   ;; Isolated lower runs provide test messages. No upper action is enacted.
-  (loop [state (trial/begin (model/input :upper))
-         priors [(link/first-prior upper)]
+  (loop [state (trial/begin (model/input config :upper))
+         priors [(link/first-prior config upper)]
          runs []
          seeds [42 0 24]]
-    (let [local (lower/run (world/start (first seeds)) lower-counts (peek priors) 0)
+    (let [local (lower/run config (world/start (first seeds)) lower-counts (peek priors) 0)
           result (link/step-up state local)
           next-state (:state result)
           runs (conj runs local)]
       (is (= :ok (:status local) (:status result)))
       (if (next seeds)
-        (recur next-state (conj priors (link/next-prior next-state)) runs (next seeds))
+        (recur next-state (conj priors (link/next-prior config next-state)) runs (next seeds))
         {:upper (link/finish-upper next-state) :priors priors :runs runs}))))
 
 (deftest mixed-estimates-are-certified-and-learned
@@ -155,8 +154,8 @@
              (link/check-upward (:record (first runs)) (update-in first-receipt [field 0] inc)))))))
 
 (deftest a-point-reads-the-exact-column
-  (let [start (trial/begin (model/input :upper))
-        local (lower/run (world/start 42) lower-counts [1 0 0 0] 0)
+  (let [start (trial/begin (model/input config :upper))
+        local (lower/run config (world/start 42) lower-counts [1 0 0 0] 0)
         soft (link/step-up start local)
         hard (trial/step 8 start (generic/received :said 0))
         receipt (:received soft)
@@ -172,16 +171,16 @@
     (is (= :estimate-mismatch (:reason (link/step-up start (assoc local :estimate [0 1 0 0])))))))
 
 (deftest zero-kernel-entries-are-read-only-at-positive-weight
-  (let [start (trial/begin (model/input :upper))
+  (let [start (trial/begin (model/input config :upper))
         sparse (assoc-in start [:model :A 0] [1 0 0 0])
-        point (lower/run (world/start 42) lower-counts [1 0 0 0] 0)
-        mixed (lower/run (world/start 42) lower-counts (link/first-prior upper) 0)]
+        point (lower/run config (world/start 42) lower-counts [1 0 0 0] 0)
+        mixed (lower/run config (world/start 42) lower-counts (link/first-prior config upper) 0)]
     (is (= 1 (get-in (link/soft-receipt sparse point) [:likelihood 0])))
     (is (= 0 (get-in (link/soft-receipt sparse mixed) [:likelihood 0])))))
 
 (deftest an-uncertifiable-likelihood-is-refused-with-its-inputs
-  (let [initial (trial/begin (model/input :upper))
-        local (lower/run (world/start 42) lower-counts (link/first-prior upper) 0)
+  (let [initial (trial/begin (model/input config :upper))
+        local (lower/run config (world/start 42) lower-counts (link/first-prior config upper) 0)
         altered (assoc-in (link/soft-receipt initial local) [:likelihood 0] 1)
         first-step (trial/step 8 initial altered)
         terminal (-> (:state first-step) (step 1) (step 3))
@@ -193,8 +192,8 @@
 
 (deftest asymmetric-likelihood-reads-one-state-row-at-a-time
   (let [counts (assoc-in upper [:a 0 1] 5)
-        initial (trial/begin (model/input :upper counts))
-        local (lower/run (world/start 42) lower-counts (link/first-prior counts) 0)
+        initial (trial/begin (model/input config :upper counts))
+        local (lower/run config (world/start 42) lower-counts (link/first-prior config counts) 0)
         x (:estimate local)
         result (link/step-up initial local)
         terminal (-> (:state result) (step 1) (step 3))

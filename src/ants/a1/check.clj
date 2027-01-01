@@ -20,11 +20,32 @@
   {:a (get-in record [:wholeCounts :aBefore]) :c (get-in record [:wholeCounts :cBefore])
    :d (:dBefore record) :e (:eBefore record)})
 
-(defn- record-error [level turn record]
-  (let [verdict (trial/check-record record)
-        expected (generic/model-from-counts (model/input level (opening-counts record)))
+(defn- settings-error [input level turn record]
+  (let [{:keys [rates beta-prior horizon stop-test]} input
+        fields {:etaA (:eta-a rates) :etaC (:eta-c rates) :etaE (:eta-e rates)
+                :omegaA (:omega-a rates) :omegaC (:omega-c rates)
+                :omegaD (:omega-d rates) :omegaE (:omega-e rates)
+                :testStatistic (get stop-test :statistic :estimate-uncertainty)
+                :testBound (get stop-test :bound -1)}]
+    (or (when (not= (inc horizon) (count (:step record)) (count (:rcv record)))
+          (failure :horizon :level level :turn turn :field :horizon))
+        (some (fn [[field expected]]
+                (when (not= expected (get record field))
+                  (failure field :level level :turn turn :field field)))
+              fields)
+        (some (fn [[t step]]
+                (when (not= beta-prior (:beta0 step))
+                  (failure :beta0 :level level :turn turn :field :beta0 :step t)))
+              (map-indexed vector (take (inc (:stop record)) (:step record)))))))
+
+(defn- record-error [config level turn record]
+  (let [input (model/input config level (opening-counts record))
+        mismatch (settings-error input level turn record)
+        verdict (trial/check-record record)
+        expected (generic/model-from-counts input)
         steps (take (inc (:stop record)) (:step record))]
     (cond
+      mismatch mismatch
       (not= :valid (:run verdict) (get-in verdict [:counts :QCountsValid]))
       (failure :invalid-record :level level :turn turn :verdict verdict)
       (not= :ok (:status expected))
@@ -34,9 +55,9 @@
                         (= (:C expected) (:C %))) steps)
       (failure :model-mismatch :level level :turn turn))))
 
-(defn- records-error [{:keys [upper lower]}]
-  (or (record-error :upper 0 upper)
-      (some identity (map-indexed #(record-error :lower %1 %2) lower))))
+(defn- records-error [config {:keys [upper lower]}]
+  (or (record-error config :upper 0 upper)
+      (some identity (map-indexed #(record-error config :lower %1 %2) lower))))
 
 (defn- prediction [upper {:keys [step policy belief posterior]}]
   (let [states (mapv (fn [path mass]
@@ -44,8 +65,8 @@
                      policy belief)]
     (mapv #(belief/weighted-sum posterior %) (apply mapv vector states))))
 
-(defn- down-error [start {:keys [priors records]}]
-  (let [upper (generic/model-from-counts (model/input :upper (get-in start [:counts :upper])))
+(defn- down-error [config start {:keys [priors records]}]
+  (let [upper (generic/model-from-counts (model/input config :upper (get-in start [:counts :upper])))
         steps (get-in records [:upper :step])
         lower (:lower records)
         first-law (when (= :ok (:status upper)) (belief/predicted-outcomes upper (:D upper)))]
@@ -104,14 +125,14 @@
                    [:upper turn turn (world/upper-actions (get-in upper [:step turn :action]))])]
       {:turn turn :step index :cue (get-in local [:rcv index]) :action action})))
 
-(defn- prefix-error [start {:keys [records events next-reading]}]
+(defn- prefix-error [config start {:keys [records events next-reading]}]
   (let [{:keys [upper lower]} records
-        horizon (:horizon (model/input :upper))]
+        horizon (:horizon (model/input config :upper))]
     (cond
       (not= horizon (:stop upper)) (failure :upper-stop)
       (not= (inc horizon) (count lower)) (failure :lower-run-count)
       (not (prefix? upper horizon world/upper-actions)) (failure :upper-prefix)
-      (not-every? #(prefix? % (:horizon (model/input :lower)) world/lower-actions) lower)
+      (not-every? #(prefix? % (:horizon (model/input config :lower)) world/lower-actions) lower)
       (failure :lower-prefix)
       (not= next-reading (+ (:next-reading start) (reduce + (map #(inc (:stop %)) lower))))
       (failure :reading-count)
@@ -134,45 +155,58 @@
         (seq events) (failure :extra-event)
         (not= current world) (failure :final-world)))))
 
-(defn- rounded [value]
-  (let [scale (bit-shift-left 1 model/grid-exponent)
-        scaled (* scale value)]
+(defn- rounded [scale value]
+  (let [scaled (* scale value)]
     (if (integer? scaled) value (/ (inc (quot scaled 1)) scale))))
 
-(defn- outgoing [record]
-  (let [whole (:wholeCounts record)]
-    {:a (mapv #(mapv rounded %) (:aAfter whole)) :c (mapv rounded (:cAfter whole))
-     :d (mapv rounded (:dAfter record)) :e (mapv rounded (:eAfter record))}))
+(defn- outgoing [exponent record]
+  (let [whole (:wholeCounts record)
+        up (partial rounded (.shiftLeft java.math.BigInteger/ONE exponent))]
+    {:a (mapv #(mapv up %) (:aAfter whole)) :c (mapv up (:cAfter whole))
+     :d (mapv up (:dAfter record)) :e (mapv up (:eAfter record))}))
 
-(defn- chain-error [start result level records]
-  (let [input (model/input level)
+(defn- chain-error [config start result level records]
+  (let [input (model/input config level)
+        grid (:carry input)
+        exponent (:grid-exponent grid)
         adapter (assoc (select-keys input [:states :observations :actions :carry/b :stop-test])
                        :stop-test (:stop-test input)
                        :policy-order (generic/enumerate-policies (:actions input) (:horizon input)))
         prior (get-in start [:records level])
         previous (if (= level :lower) (last prior) prior)
         chain (cond->> records previous (cons previous))
-        checked (carry/check-chain-rounded model/grid-exponent
-                                           (mapv #(hash-map :record % :adapter adapter) chain))]
+        checked (carry/check-chain-rounded exponent
+                                           (mapv #(hash-map :record % :adapter adapter) chain))
+        opening (opening-counts (first records))
+        initial-error (when-not previous
+                        (some (fn [field]
+                                (when (or (not= (get-in input [:counts field]) (get opening field))
+                                          (not= (get-in input [:counts field]) (get-in start [:counts level field])))
+                                  (failure (keyword (str "opening-" (name field))) :level level :field field)))
+                              [:a :c :d :e]))]
     (cond
+      (or (not= :rounded (:mode grid)) (not= grid (:carry result))
+          (and previous (not= grid (:carry start))))
+      (failure :carry-grid :level level :field :grid-exponent)
+      initial-error initial-error
       (not= :ok (:status checked)) (failure :invalid-seam :level level :detail checked)
-      (not= (get-in start [:counts level]) (opening-counts (first records)))
+      (not= (get-in start [:counts level]) opening)
       (failure :opening-counts :level level)
-      (not= (outgoing (last records)) (get-in result [:counts level]))
+      (not= (outgoing exponent (last records)) (get-in result [:counts level]))
       (failure :outgoing-counts :level level))))
 
 (defn check-round
   "Check a round using START with :world, :counts and :next-reading.
   Pass the previous round as START to include both incoming cross-round seams.
   The audit ignores stored verdicts, timings and stopped trial objects."
-  [start result]
+  [config start result]
   (let [records (:records result)
-        parts {:records (part #(records-error records))
-               :down (part #(down-error start result))
+        parts {:records (part #(records-error config records))
+               :down (part #(down-error config start result))
                :up (part #(up-error result))
-               :prefixes (part #(prefix-error start result))
+               :prefixes (part #(prefix-error config start result))
                :world (part #(replay-error start result))
-               :chains (part #(or (chain-error start result :lower (:lower records))
-                                  (chain-error start result :upper [(:upper records)])))}]
+               :chains (part #(or (chain-error config start result :lower (:lower records))
+                                  (chain-error config start result :upper [(:upper records)])))}]
     {:status (if (every? #(= :passed (:status %)) (vals parts)) :valid :invalid)
      :parts parts}))

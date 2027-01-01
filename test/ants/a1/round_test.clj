@@ -7,8 +7,10 @@
             [clojure.test :refer [deftest is]]
             [futon2.aif.generic.trial :as trial]))
 
+(def config (model/default-configuration))
+
 (defn- play [start]
-  (round/run-round start (:upper model/initial-counts) (:lower model/initial-counts) 0))
+  (round/run-round config start (:upper (model/initial-counts config)) (:lower (model/initial-counts config)) 0))
 
 (defn- food [{:keys [stock store cargo]}]
   (+ stock store (if cargo 1 0)))
@@ -34,9 +36,9 @@
         messages (atom [])
         run-local lower/run
         step-up link/step-up
-        result (with-redefs [lower/run (fn [world counts prior reading]
+        result (with-redefs [lower/run (fn [cfg world counts prior reading]
                                          (swap! calls conj [counts prior reading])
-                                         (run-local world counts prior reading))
+                                         (run-local cfg world counts prior reading))
                              link/step-up (fn [state message]
                                             (swap! messages conj message)
                                             (step-up state message))]
@@ -51,7 +53,7 @@
     (is (= (butlast readings) (map last @calls)))
     (is (= (last readings) (:next-reading result)))
     (is (= (mapv counts-before lower) (mapv first @calls)
-           (into [(:lower model/initial-counts)] (map counts-after (butlast lower)))))
+           (into [(:lower (model/initial-counts config))] (map counts-after (butlast lower)))))
     (is (= {:upper (counts-after upper) :lower (counts-after (last lower))} counts))
     (is (= :ok (:status (link/check-handoffs priors upper))))
     (is (= receipts (:rcv upper)))
@@ -93,9 +95,9 @@
         failure {:status :refused :reason :planted}
         expected (assoc failure :world start :events [])]
     (is (= expected
-           (with-redefs [lower/run (fn [world counts prior reading]
+           (with-redefs [lower/run (fn [cfg world counts prior reading]
                                     (if (zero? reading)
-                                      (run-local world counts prior reading)
+                                      (run-local cfg world counts prior reading)
                                       failure))]
              (play start))))
     (is (= expected

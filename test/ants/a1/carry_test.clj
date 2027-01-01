@@ -5,6 +5,8 @@
             [ants.board.model :as board]
             [clojure.test :refer [deftest is]]))
 
+(def config (model/default-configuration))
+
 (defn- counts [record side]
   (if (= side :before)
     {:a (get-in record [:wholeCounts :aBefore]) :c (get-in record [:wholeCounts :cBefore])
@@ -20,7 +22,7 @@
 (defn- check-level [level records last-counts]
   (let [openings (mapv #(counts % :before) records)
         successors (conj (subvec openings 1) last-counts)]
-    (is (= (level model/initial-counts) (first openings)))
+    (is (= (level (model/initial-counts config)) (first openings)))
     (doseq [[record opening next] (map vector records openings successors)]
       (check-grid opening)
       (check-grid next)
@@ -34,7 +36,7 @@
           (is (every? true? (map #(< (- %2 %1) 1/256) raw rounded))))))))
 
 (deftest two-rounds-check-each-level-across-the-boundary
-  (let [[first-round second-round :as rounds] (round/run-rounds 24 2)
+  (let [[first-round second-round :as rounds] (round/run-rounds config 24 2)
         lowers (vec (mapcat #(get-in % [:records :lower]) rounds))
         uppers (mapv #(get-in % [:records :upper]) rounds)
         valid {:status :ok :seams 1}]
@@ -52,13 +54,13 @@
         (is (= (:dAfter local)
                (mapv #(+ (* (:omegaD local) %1) %2) (:dBefore local) (first (:smoothed local)))))))
     (is (= (mapv #(dissoc % :timings) rounds)
-           (mapv #(dissoc % :timings) (round/run-rounds 24 2))))))
+           (mapv #(dissoc % :timings) (round/run-rounds config 24 2))))))
 
 (deftest changed-count-refuses-the-whole-next-round
-  (let [previous (first (round/run-rounds 24 1))]
+  (let [previous (first (round/run-rounds config 24 1))]
     (doseq [level [:lower :upper]]
       (let [altered (update-in previous [:counts level :d 0] + 1/256)
-            result (round/run-round altered)]
+            result (round/run-round config altered)]
         (is (= :refused (:status result)))
         (is (= level (:level result)))
         (is (= :qcarries (:reason result) (:kind result)))

@@ -63,9 +63,9 @@
 (defn run
   "Run one local trial from reading index READING. A nil prior uses the counts.
   Publish the new world and learned counts only after checking the stopped prefix."
-  ([world counts reading] (run world counts nil reading))
-  ([world counts handed-D reading]
-   (let [input (cond-> (model/input :lower counts) (some? handed-D) (assoc :handed-D handed-D))
+  ([config world counts reading] (run config world counts nil reading))
+  ([config world counts handed-D reading]
+   (let [input (cond-> (model/input config :lower counts) (some? handed-D) (assoc :handed-D handed-D))
          result (real/with-ln-interval-cache #(produce world input reading))
          checked (if (:record result) (checked-result result) result)]
      (if (= :ok (:status checked)) checked (assoc checked :world world)))))

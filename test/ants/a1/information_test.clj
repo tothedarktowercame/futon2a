@@ -7,8 +7,10 @@
             [clojure.test :refer [deftest is testing]]
             [futon2.aif.generic.belief :as belief]))
 
+(def config (model/default-configuration))
+
 (defn- local-record [counts prior]
-  (let [result (lower/run (world/start 24) counts prior 0)]
+  (let [result (lower/run config (world/start 24) counts prior 0)]
     (is (= :ok (:status result)))
     (:record result)))
 
@@ -20,7 +22,7 @@
   (is (= 0.0 (:display-midpoint interval))))
 
 (deftest identical-likelihood-rows-have-no-state-information
-  (let [counts (assoc (:lower model/initial-counts)
+  (let [counts (assoc (:lower (model/initial-counts config))
                       :a (vec (repeat 4 [8 1 1 1])) :d [24 1 1 1])
         record (local-record counts nil)
         display (info/display-record record)]
@@ -33,7 +35,7 @@
         (check-zero (:information prediction))))))
 
 (deftest information-depends-on-uncertainty-in-the-predicted-state
-  (let [counts (:lower model/initial-counts)]
+  (let [counts (:lower (model/initial-counts config))]
     (testing "The loaded surface state is absorbing under both actions"
       (let [record (local-record counts [0 1 0 0])
             display (info/display-record record)]
@@ -84,11 +86,11 @@
                   (min (:hi risk-plus-ambiguity) (:hi negative-log-preference-minus-information)))))))))
 
 (deftest two-rounds-with-and-without-display
-  (let [plain (round/run-rounds 24 2)]
+  (let [plain (round/run-rounds config 24 2)]
     (is (= [:ok :ok] (mapv :status plain)))
     (loop [previous nil [expected & more] plain]
       (when expected
-        (let [actual (if previous (round/run-round previous) (first (round/run-rounds 24 1)))
+        (let [actual (if previous (round/run-round config previous) (first (round/run-rounds config 24 1)))
               records (conj (get-in actual [:records :lower]) (get-in actual [:records :upper]))]
           (is (= 4 (count records)))
           (doseq [record records]
@@ -98,7 +100,7 @@
           (recur actual more))))))
 
 (deftest disjoint-intervals-are-reported
-  (let [record (local-record (:lower model/initial-counts) nil)
+  (let [record (local-record (:lower (model/initial-counts config)) nil)
         altered (assoc-in record [:step 0 :risk 1 :engine-interval] {:lo 100 :hi 100})
         display (info/display-record altered)]
     (is (= :finding (:status display)))

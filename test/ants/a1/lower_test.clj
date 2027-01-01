@@ -5,7 +5,9 @@
             [clojure.test :refer [deftest is testing]]
             [futon2.aif.generic.trial :as trial]))
 
-(def counts (:lower model/initial-counts))
+(def config (model/default-configuration))
+
+(def counts (:lower (model/initial-counts config)))
 (def handed [36/88 15/88 22/88 15/88])
 
 (defn- check-prefix [start reading result stop]
@@ -30,7 +32,7 @@
 (deftest a-crossing-at-zero-suppresses-the-pending-action
   (let [start (world/start 42)
         prior [1 0 0 0]
-        result (lower/run start counts prior 0)
+        result (lower/run config start counts prior 0)
         record (:record result)]
     (check-prefix start 0 result 0)
     (is (= :stopped-by-test (:stop-reason result)))
@@ -48,7 +50,7 @@
                     :d (mapv + (retained (:d counts)) prior)
                     :e (mapv + (retained (:e counts)) (mapv #(* 1/4 %) posterior))}]
       (is (= expected (:counts result)))
-      (is (not= expected (:counts (lower/run start counts 0)))))))
+      (is (not= expected (:counts (lower/run config start counts 0)))))))
 
 (deftest first-crossing-after-one-action
   (let [start (world/start 24)
@@ -57,7 +59,7 @@
         result (with-redefs [world/sense (fn [w i]
                                            (swap! readings conj i)
                                            (sense w i))]
-                 (lower/run start counts handed 0))]
+                 (lower/run config start counts handed 0))]
     (check-prefix start 0 result 1)
     (is (= [0 1] @readings))
     (is (= [0 0] (:cues result)))
@@ -71,7 +73,7 @@
 
 (deftest horizon-and-replay
   (let [start (world/start 0)
-        result (lower/run start counts 0)
+        result (lower/run config start counts 0)
         record (:record result)]
     (check-prefix start 0 result 2)
     (is (= :stopped-at-horizon (:stop-reason result)))
@@ -81,19 +83,17 @@
     (is (= [1/4 1/4 1/4 1/4] (get-in record [:step 0 :D])))
     (is (> (get-in record [:testValue 2]) 1/8))
     (is (< (- 1 (reduce max (get-in record [:step 2 :stateEstimate]))) 1/8))
-    (is (= result (lower/run (world/start 0) counts nil 0)))
-    (let [offset (lower/run (world/start 0) counts [1 0 0 0] 17)]
+    (is (= result (lower/run config (world/start 0) counts nil 0)))
+    (let [offset (lower/run config (world/start 0) counts [1 0 0 0] 17)]
       (is (= 18 (:next-reading offset)))
       (is (= [(world/sense start 17)] (:cues offset))))))
 
 (deftest a-certain-current-state-does-not-settle-the-first-state
   ;; Diagnostic only. Work merges both possible opening states into the
   ;; same loaded state, and the habit supports only the work-work policy.
-  (let [input model/input
+  (let [changed (assoc-in config [:lower :B 1 0] [0 1 0 0])
         start (world/start 0)
-        result (with-redefs [model/input (fn [level counts]
-                                           (assoc-in (input level counts) [:B 1 0] [0 1 0 0]))]
-                 (lower/run start (assoc counts :e [0 0 0 1]) [1/4 3/4 0 0] 0))]
+        result (lower/run changed start (assoc counts :e [0 0 0 1]) [1/4 3/4 0 0] 0)]
     (is (= :ok (:status result)) (str (:reason result)))
     (check-prefix start 0 result 2)
     (is (= [0 1 0 0] (get-in result [:record :step 1 :stateEstimate])))
@@ -105,7 +105,7 @@
         finish trial/finish
         altered (with-redefs [trial/finish (fn [state]
                                             (update-in (finish state) [:record :testValue 0] inc))]
-                  (lower/run start counts 0))]
+                  (lower/run config start counts 0))]
     (is (= :refused (:status altered)))
     (is (= :invalid-run-verdict (:reason altered)))
     (is (= :invalid (get-in altered [:verdict :run])))
@@ -116,7 +116,7 @@
             tied (with-redefs [trial/step (fn [& args]
                                             (assoc-in (apply step args) [:state :action]
                                                       {:status :selected-tied :actions [0 1]}))]
-                   (lower/run start counts 0))]
+                   (lower/run config start counts 0))]
         (is (= :indeterminate (:status tied)))
         (is (= :tied-actions (:reason tied)))
         (is (identical? start (:world tied)))))))

@@ -54,14 +54,15 @@
 (defn- produce! [{:keys [current limit] :as live}]
   (loop []
     (when-let [{:keys [token run]} (next-work live)]
-      (let [advanced (try (feed/advance run) (catch Exception _ nil))]
+      (let [advanced (try (feed/advance run) (catch Exception e e))]
         (locking current
           ;; A replacement can arrive during an expensive trial. Discard its
           ;; result and switch seeds at the boundary, with no overlapping work.
           (when (identical? token (:token @current))
-            (if advanced
-              (swap! current publish advanced limit)
-              (swap! current assoc :state "stopped" :reason "round-computation-failed"))))
+            (if (instance? Exception advanced)
+              (swap! current assoc :state "stopped" :reason
+                     (or (ex-message advanced) "round-computation-failed"))
+              (swap! current publish advanced limit))))
         (recur)))))
 
 (defn- read-run! [{:keys [current producer limit] :as live} {:keys [seed from]}]

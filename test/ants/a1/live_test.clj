@@ -86,6 +86,16 @@
           (is (= [failed] (get page "rounds")))
           (is (= 1 @calls)))))))
 
+(deftest producer-keeps-the-exception-message
+  (let [live (live/create 1)]
+    (with-redefs [feed/advance (fn [_] (throw (ex-info "bad trial input" {})))]
+      (read-feed live nil)
+      (finish! live)
+      (let [page (read-feed live nil)]
+        (is (= "stopped" (get page "state")))
+        (is (= "bad trial input" (get page "reason")))
+        (is (= [] (get page "rounds")))))))
+
 (deftest invalid-queries-do-not-start-a-run
   (let [live (live/create)]
     (doseq [query ["" "seed=" "seed=-1" "seed=10000" "seed=24&seed=2" "seed=9.9"
