@@ -74,3 +74,16 @@
     (is (= 405 (first (server/route method "/a1/rounds" nil)))))
   (doseq [query ["seed=-1" "seed=10000" "seed=bad" "seed=24&seed=2" "from=-1" "from=1.5"]]
     (is (= [400 "text/plain"] (take 2 (server/route "GET" "/a1/rounds" query))))))
+
+(deftest a1-settings-and-json-refusals
+  (let [[status mime body] (server/route "GET" "/a1/settings" nil)
+        entries (json/read-str body)]
+    (is (= [200 "application/json"] [status mime]))
+    (is (= 8 (count entries)))
+    (is (= entries (json/read-str (json/write-str entries))))
+    (is (= ["0/1" "1/16" "1/8" "3/16" "1/4"] (get-in entries [0 "positions"])))
+    (is (= 405 (first (server/route "POST" "/a1/settings" nil)))))
+  (let [[status mime body] (server/route "GET" "/a1/rounds" "seed=24&stop=3%2F32")]
+    (is (= [400 "application/json"] [status mime]))
+    (is (= {"error" "invalid-setting" "key" "stop" "reason" "value is outside the allowed positions"}
+           (json/read-str body)))))

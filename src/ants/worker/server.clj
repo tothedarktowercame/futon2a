@@ -100,9 +100,8 @@
     (= path "/board/rounds")
     (let [[status body] (feed/response board query)]
       [status (if (= status 400) "text/plain" "application/json") body])
-    (= path "/a1/rounds")
-    (let [[status body] (live/response alice query)]
-      [status (if (= status 400) "text/plain" "application/json") body])
+    (= path "/a1/settings") [200 "application/json" (live/description)]
+    (= path "/a1/rounds") (live/http-response alice query)
     (= path "/episode")
     (let [[status body] (episode-response query)]
       [status "application/json" body])
