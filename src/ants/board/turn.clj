@@ -3,6 +3,7 @@
   (:require [ants.board.model :as model]
             [ants.board.world :as world]
             [ants.v2.demo :as demo]
+            [futon2.aif.generic.carry :as carry]
             [futon2.aif.generic.model :as generic]
             [futon2.aif.generic.trial :as trial]))
 
@@ -42,11 +43,8 @@
                   observations)))
       (dissoc terminal :state))))
 
-(defn checked-trial
-  "Score a hard cue and ask observe-after for the cue after the proposed action.
-  The callback must be pure. It receives only the selected action keyword."
-  [counts cue observe-after]
-  (let [begun (trial/begin (model/input counts))]
+(defn- checked-input [input cue observe-after]
+  (let [begun (trial/begin input)]
     (if (= :ok (:status begun))
       (let [step (receive begun cue)
             choice (get-in step [:state :action])]
@@ -57,6 +55,12 @@
                                               :actions (:actions choice)}
           :else choice))
       begun)))
+
+(defn checked-trial
+  "Score a hard cue and ask observe-after for the cue after the proposed action.
+  The callback must be pure. It receives only the selected action keyword."
+  [counts cue observe-after]
+  (checked-input (model/input counts) cue observe-after))
 
 (defn apply-move
   "Recheck the proposed move against this worker's current cues and publish only a valid world."
@@ -76,11 +80,44 @@
         (cond
           (not= :ok (:status checked)) (assoc checked :world world)
           (not= actual (:trace result)) {:status :refused :reason :trace-mismatch :world world}
-          :else (assoc checked :world candidate :event event :next-cue after))))))
+          :else (assoc checked :ant ant :world candidate :event event :next-cue after))))))
+
+(defn- propose [world ant input]
+  (checked-input input (world/sense world ant)
+                 (fn [action] (world/sense (first (world/act world ant action)) ant))))
 
 (defn move
   "Run one worker's checked trial without advancing the round or another worker."
   [world ant counts]
-  (let [observe-after (fn [action] (world/sense (first (world/act world ant action)) ant))
-        result (checked-trial counts (world/sense world ant) observe-after)]
-    (apply-move world ant result)))
+  (apply-move world ant (propose world ant (model/input counts))))
+
+(defn- continue-trial [world ant previous input]
+  (let [result (propose world ant input)]
+    (if (not= :ok (:status result))
+      (assoc result :world world)
+      (let [chain (carry/check-chain-rounded model/grid-exponent
+                                             (mapv carry/chain-entry [previous result]))]
+        (if (= :ok (:status chain))
+          (apply-move world ant (assoc result :chain chain))
+          (assoc chain :world world))))))
+
+(defn advance
+  "Continue the same worker's checked move without ticking the world.
+  If a prepared input is supplied, require it to match the stopped trial's successor."
+  ([world ant previous]
+   (advance world ant previous nil))
+  ([world ant previous prepared]
+   (let [{:keys [status input] :as successor} (model/successor previous)]
+     (cond
+       (not= :ok status) (assoc successor :world world)
+       (not= ant (:ant previous))
+       {:status :refused :reason :worker-mismatch :world world}
+       (not= (world/sense world ant) (get-in previous [:record :step 1 :obs]))
+       {:status :refused :reason :cue-mismatch :world world}
+       (and (some? prepared) (not= (:counts input) (:counts prepared)))
+       {:status :refused :reason :carry-count-mismatch :world world}
+       (and (some? prepared) (not= (:novelty input) (:novelty prepared)))
+       {:status :refused :reason :carry-novelty-mismatch :world world}
+       (and (some? prepared) (not= input prepared))
+       {:status :refused :reason :carry-input-mismatch :world world}
+       :else (continue-trial world ant previous input)))))
