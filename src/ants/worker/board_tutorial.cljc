@@ -16,7 +16,9 @@
   [["o" "o"] ["A" "A"] ["Q(s)" "Q(s)"] ["C" "C"] ["D" "D"] ["E" "E"]
    ["u" "u"] ["F" "F"] ["G" "G"] ["G.risk" "G.risk"] ["G.ambiguity" "G.ambiguity"]
    ["G.novelty" "G.novelty"] ["Q(π)" "Q(π)"] ["β" "β"] ["γ" "β"]
-   ["a" "a"] ["c" "c"] ["d" "d"] ["e" "e"] ["η" "η"] ["ω" "ω"]])
+   ["a" "a"] ["c" "c"] ["d" "d"] ["e" "e"] ["η" "η"] ["ω" "ω"]
+   ["B" "B"] ["X" "X"] ["D.down" "D.down"] ["ξ" "ξ"] ["stop" "stop"]
+   ["Q(s).smoothed" "Q(s).smoothed"] ["G.information" "G.information"]])
 
 (def ^:private risk-key (keyword "G.risk"))
 (def ^:private ambiguity-key (keyword "G.ambiguity"))

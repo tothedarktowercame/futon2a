@@ -89,7 +89,10 @@
    "/worker.js" ["text/javascript" (io/file "target/worker/worker.js")]
    "/board" ["text/html" (io/resource "ants/worker/board.html")]
    "/board.css" ["text/css" (io/resource "ants/board-view/board.css")]
-   "/board.js" ["text/javascript" (io/file "target/worker/board.js")]})
+   "/board.js" ["text/javascript" (io/file "target/worker/board.js")]
+   "/a1" ["text/html" (io/resource "ants/a1/a1.html")]
+   "/a1.css" ["text/css" (io/resource "ants/a1/a1.css")]
+   "/a1.js" ["text/javascript" (io/file "target/worker/a1.js")]})
 
 (defn route [method path query]
   (cond

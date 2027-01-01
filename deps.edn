@@ -45,6 +45,10 @@
   :board-build {:extra-paths ["test"]
                 :main-opts ["-m" "cljs.main" "-co" "board-view.edn" "-c" "ants.worker.board-page"]}
   :board-live {:main-opts ["-m" "cljs.main" "-co" "board-live.edn" "-c" "ants.worker.board-live"]}
+  :a1-page {:replace-paths ["src"]
+            :replace-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
+                           com.google.javascript/closure-compiler {:mvn/version "v20261021"}}
+            :main-opts ["-m" "cljs.main" "-co" "a1-page.edn" "-c" "ants.a1.page"]}
   :v3    {:replace-paths ["src"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}}
           :main-opts ["-m" "ants.v3.inspect"]}
