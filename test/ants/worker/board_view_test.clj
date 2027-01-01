@@ -27,7 +27,9 @@
     (is (= {:cell [3 3] :arrow [0 1] :strength 0.875} (first (:marks (nth small 2)))))
     (is (= 0.75 (get-in small [3 :marks 0 :strength])))
     (is (= 2 (count (filter :cargo (:ants (nth large 3))))))
-    (is (= 2 (count (:marks (nth large 4)))))
+    (is (= [{:cell [5 9] :arrow [-1 1] :strength 0.875}]
+           (:marks (nth large 4))))
+    (is (= ["Anna" "Abigail"] (mapv :name (filter :cargo (:ants (nth large 4))))))
     (is (nil? (get-in large [4 :ants 1 :action])))))
 
 (deftest rectangular-boards-and-crowded-labels

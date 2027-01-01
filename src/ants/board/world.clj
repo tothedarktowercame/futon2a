@@ -50,7 +50,9 @@
 
   A custom roster supplies its own size unless :ant-count selects a prefix.
   With a new size, home defaults to the centre and the near patch one step south.
-  Rich sites are sampled without replacement on the remaining rays."
+  Rich sites are sampled without replacement on the remaining rays.
+  Then the same generator shuffles the headings. Workers take them in roster
+  order, repeating the shuffled order only after every heading has been used."
   ([seed] (board seed {}))
   ([seed options]
    (let [{:keys [size home near near-stock rich-count rich-stock rich-distance
@@ -63,13 +65,18 @@
                      :let [site (mapv + home (mapv #(* rich-distance %) dir))]
                      :when (in-bounds? size site)]
                  [(.nextLong rng) site])
-         rich (set (map second (take rich-count (sort-by first sites))))]
+         rich (set (map second (take rich-count (sort-by first sites))))
+         shuffled (loop [dirs headings i (dec (count headings))]
+                    (if (zero? i)
+                      dirs
+                      (let [j (.nextInt rng (inc i))]
+                        (recur (assoc dirs i (dirs j) j (dirs i)) (dec i)))))]
      (require-valid (= rich-count (count rich)) :rich-count rich-count)
      {:seed seed :config config :home home :round 0 :rich rich
       :stocks (assoc (zipmap rich (repeat rich-stock)) near near-stock)
-      :workers (into {} (for [ant (take ant-count names)]
+      :workers (into {} (for [[ant dir] (map vector (take ant-count names) (cycle shuffled))]
                           [ant {:at home :cargo false
-                                :dir (headings (.nextInt rng (count headings)))
+                                :dir dir
                                 :visits {home 1}}]))
       :marks {} :delivered {}})))
 

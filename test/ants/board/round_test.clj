@@ -101,7 +101,8 @@
     (is (= (run 1) (run 6)))))
 
 (deftest a-mark-arriving-after-sensing-is-recorded-at-publication
-  (let [board (world/board 1)
+  ;; Alice's southeast ray has no food, so her return leaves home unmarked.
+  (let [board (world/board 4)
         first-move (turn/move board :alice model/initial-counts)
         alice (nth (iterate #(turn/advance (:world %) :alice %) first-move) 5)
         loaded (first (world/act (:world alice) :anna :exploit))

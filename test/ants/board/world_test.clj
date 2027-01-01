@@ -1,5 +1,6 @@
 (ns ants.board.world-test
   (:require [ants.board.world :as world]
+            [ants.worker.board-feed :as feed]
             [clojure.test :refer [deftest is testing]])
   (:import [java.util SplittableRandom]))
 
@@ -15,8 +16,8 @@
     (is (not= (:rich w) (:rich (world/board 1))))
     (is (= #{[6 3] [0 3] [6 0]} (:rich w)))
     (is (= {[6 3] 8 [0 3] 8 [6 0] 8 [3 4] 1} (:stocks w)))
-    (is (= [1 0] (get-in w [:workers :anna :dir])))
-    (is (= [-1 -1] (get-in w [:workers :alice :dir])))
+    (is (= [0 -1] (get-in w [:workers :anna :dir])))
+    (is (= [1 1] (get-in w [:workers :alice :dir])))
     (is (= 8 (get-in w [:config :mark-lifetime])))
     (is (= {:anna 0 :alice 0} (world/cues w))))
   (let [w (world/board 4 {:size [15 15] :ant-count 6 :rich-distance 7
@@ -30,6 +31,33 @@
   (is (thrown? clojure.lang.ExceptionInfo (world/board 4 {:names [:anna :anna]})))
   (is (thrown? clojure.lang.ExceptionInfo (world/board 4 {:rich-count 8})))
   (is (thrown? clojure.lang.ExceptionInfo (world/board 4 {:near [3 3]}))))
+
+(defn- original-live-stocks [seed]
+  ;; The original 15x15 sampling draws one long per ray, skipping the near patch.
+  (let [rng (SplittableRandom. seed)
+        sites [[7 4] [10 4] [10 7] [10 10] [4 10] [4 7] [4 4]]
+        draws (mapv (fn [site] [(.nextLong rng) site]) sites)
+        rich (map second (take 3 (sort-by first draws)))]
+    (assoc (zipmap rich (repeat 8)) [7 8] 1)))
+
+(deftest live-roster-uses-distinct-headings-with-the-original-food
+  (let [options (select-keys feed/settings [:size :names])]
+    (doseq [seed (range 200)]
+      (testing (str "seed " seed)
+        (let [w (world/board seed options)
+              dirs (mapv :dir (vals (:workers w)))
+              stocks (original-live-stocks seed)]
+          (is (= 6 (count (distinct dirs))))
+          (is (= stocks (:stocks w)))
+          (is (= (disj (set (keys stocks)) [7 8]) (:rich w))))))))
+
+(deftest a-long-roster-repeats-the-shuffled-order
+  (let [names (mapv #(keyword (str "ant-" %)) (range 9))
+        w (world/board 42 {:size [15 15] :names names})
+        dirs (mapv #(get-in w [:workers % :dir]) names)]
+    (is (= #{[0 -1] [1 -1] [1 0] [1 1] [-1 1] [-1 0] [-1 -1]}
+           (set (take 7 dirs))))
+    (is (= (take 2 dirs) (drop 7 dirs)))))
 
 (deftest headings-and-edges
   (doseq [dir [[0 -1] [1 -1] [1 0] [1 1] [0 1] [-1 1] [-1 0] [-1 -1]]]
@@ -63,7 +91,8 @@
     (is (= 0 (get-in world [:stocks [3 4]])))))
 
 (deftest scent-is-a-world-rule
-  (let [w (world/board 4 {:mark-lifetime 3})
+  ;; Anna heads east to the rich patch at [6 3].
+  (let [w (world/board 11 {:mark-lifetime 3})
         carrying (travel w :anna [1 1 1])
         [back event] (world/act carrying :anna 3)
         home (travel back :anna [:return :return])

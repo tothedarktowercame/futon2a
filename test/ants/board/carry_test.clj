@@ -23,15 +23,15 @@
         first-move (turn/move board :alice model/initial-counts)
         moves (vec (take 7 (iterate #(turn/advance (:world %) :alice %) first-move)))
         last-move (peek moves)]
-    (is (= [:explore :explore :explore :explore :explore :explore :exploit]
+    (is (= [:explore :explore :explore :return :return :return :follow]
            (mapv :action moves)))
-    (is (= [[4 4] [5 5] [6 6] [5 5] [4 4] [3 3] [3 4]]
+    (is (= [[2 3] [1 3] [0 3] [1 3] [2 3] [3 3] [2 3]]
            (mapv #(get-in % [:world :workers :alice :at]) moves)))
     (is (= [1.957931 1.953709] (home-scores first-move)))
-    (is (= [1.929025 1.937948] (home-scores last-move)))
-    (is (= [139/128 4281/256 1 1 1 1 1 1]
+    (is (= [2.378293 1.990889] (home-scores last-move)))
+    (is (= [273/256 2847/256 1 139/128 1 1 195/128 3/2]
            (get-in last-move [:record :wholeCounts :aBefore 1])))
-    (is (= [539/256 721/128 147/128 271/256 33/32 33/32 271/256 33/32]
+    (is (= [605/256 387/128 165/128 141/128 281/256 287/256 223/128 303/128]
            (get-in last-move [:record :dBefore])))
     (is (= {:status :ok :seams 6}
            (carry/check-chain-rounded 8 (mapv carry/chain-entry moves))))
@@ -57,8 +57,11 @@
               (is (= (:next-cue previous) cue))
               (is (= carried (get-in record [:wholeCounts :aBefore])))
               (is (= (lean-w carried) (get-in record [:step 0 :W]) (get-in record [:step 1 :W]))))))))
-    (is (true? (get-in last-move [:world :workers :alice :cargo])))
-    (is (= 0 (get-in last-move [:world :stocks [3 4]])))))
+    (is (true? (get-in (moves 2) [:world :workers :alice :cargo])))
+    (is (false? (get-in last-move [:world :workers :alice :cargo])))
+    (is (= 1 (get-in last-move [:world :delivered :alice])))
+    (is (= 7 (get-in last-move [:world :stocks [0 3]])))
+    (is (= 1 (get-in last-move [:world :stocks [3 4]])))))
 
 (deftest changed-carry-is-rejected-before-enactment
   (let [previous (turn/move (world/board 4) :anna model/initial-counts)

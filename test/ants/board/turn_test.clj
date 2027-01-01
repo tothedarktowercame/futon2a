@@ -40,7 +40,7 @@
     (is (= (:verdict result) (trial/check-record (:record result))))
     (is (= {:status :ok} (:completion result)
            (demo/check-completion 1 result (:trace result))))
-    (is (= [4 4] (get-in result [:world :workers :alice :at])))
+    (is (= [2 3] (get-in result [:world :workers :alice :at])))
     (is (= (get-in board [:workers :anna]) (get-in result [:world :workers :anna])))
     (is (= 0 (get-in result [:world :round])))
     (is (= 1 (:next-cue result) (world/sense (:world result) :alice)
@@ -72,7 +72,7 @@
 
 (deftest altered-record-cannot-spend-food
   ;; Anna is one step short of the rich patch, so this move would spend a crumb.
-  (let [board (reduce (fn [w _] (first (world/act w :anna :explore))) (world/board 4) (range 2))
+  (let [board (reduce (fn [w _] (first (world/act w :anna :explore))) (world/board 11) (range 2))
         result (turn/move board :anna model/initial-counts)
         changed-count (update-in result [:record :wholeCounts :aAfter 0 0] inc)
         changed-action (assoc-in result [:record :step 0 :action] 0)]
