@@ -17,14 +17,14 @@
   :v2    {:replace-paths ["src" "resources"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}
                          futon2/generic {:git/url "https://github.com/tothedarktowercame/futon2.git"
-                                         :git/sha "a7e77950da05dd2f944d1fedb3299bcc9bf45018"
+                                         :git/sha "14c3dd1613197690373fe751268b5ab3b1e8509c"
                                          :deps/root "generic"}}
           :main-opts ["-m" "ants.v2.main"]}
   ;; Standalone viewer entry point. Keep the generic pin in sync with :v2.
   :v2-view {:replace-paths ["src" "resources"]
             :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}
                            futon2/generic {:git/url "https://github.com/tothedarktowercame/futon2.git"
-                                           :git/sha "a7e77950da05dd2f944d1fedb3299bcc9bf45018"
+                                           :git/sha "14c3dd1613197690373fe751268b5ab3b1e8509c"
                                            :deps/root "generic"}
                            org.clojure/data.json {:mvn/version "2.5.2"}}
             :main-opts ["-m" "ants.v2.view"]}
