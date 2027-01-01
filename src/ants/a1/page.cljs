@@ -49,9 +49,19 @@
 (def ^:private skeleton
   (str "<header><h1>Alice above and below ground</h1>
           <form class='seed-form'><label>Seed <input class='seed' type='number' required min='0' max='9999' step='1'></label>
-          <button type='submit' class='new-run'>New run</button></form></header>
-        <p class='notice'>The server computes and checks each round while you watch.</p>
+          <button type='submit' class='new-run'>New run</button></form>
+          <button type='button' class='settings-toggle' aria-expanded='false'>Settings</button>
+        </header>
+        <p class='active-model'></p>
+        <p class='draft-status' role='status'></p>
         <p role='status' class='progress'>Waiting for the first round…</p>
+        <section class='settings' aria-label='Settings' hidden>
+          <div class='settings-tools'><button type='button' class='defaults'>Defaults</button>
+            <p class='setting-note' role='status'></p></div>
+          <div class='settings-grid'></div>
+        </section>
+        <p class='notice'>The server computes and checks each round while you watch.</p>
+        <section class='failure' hidden></section>
         <section class='playback' hidden>
           <div class='controls'>
             <button type='button' class='previous-round'>Previous round</button>
@@ -76,7 +86,6 @@
           <section class='model'></section>
           <div class='audit'><section class='events'></section><section class='checks'></section></div>
         </section>
-        <section class='failure' hidden></section>
         <details class='over-time' open hidden><summary>Over time</summary></details>"))
 
 (defn- node [parent tag class text]
@@ -87,8 +96,8 @@
     el))
 
 (defn- link! [root parent label]
-  (let [id (links label)
-        a (node parent "a" "var-link" label)]
+  (let [id (get links label label)
+        a (node parent "a" "var-link" (if (= id "β0") "β₀" label))]
     (set! (.-href a) (str tutorial/supplement-url "#" id))
     (.addEventListener a "click"
       (fn [event]
@@ -97,6 +106,76 @@
                       #js {:detail #js {:key id} :bubbles true :cancelable true}))
           (.preventDefault event))))
     a))
+
+(defn- run-url [base seed {:keys [draft run rows]}]
+  (let [params (js/URLSearchParams.)]
+    (if (some? seed)
+      (do (.set params "seed" (str seed))
+          (when draft (.set params (:key draft) (:actual draft))))
+      (when run
+        (.set params "run" run)
+        (.set params "from" (str (or (:round (peek rows)) 0)))))
+    (str base "a1/rounds" (when (seq (.toString params)) (str "?" (.toString params))))))
+
+(defn- model-label [{:keys [active entries seed engine submitting]}]
+  (let [{:keys [key default actual]} active
+        label (some #(when (= key (:key %)) (:label %)) entries)]
+    (when (some? seed)
+      (str (when submitting "Replaced · ")
+           (if active (str "Changed model: " (or label key) " " default " → " actual)
+               "Default model")
+           " · Seed " seed (when engine (str " · Engine " engine))))))
+
+(defn- sync-settings! [el {:keys [entries draft active] :as state}]
+  (set! (.-textContent (el "active-model")) (model-label state))
+  (set! (.-textContent (el "draft-status")) (if (= draft active) "" "Draft not yet run"))
+  (doseq [{:keys [key default positions]} entries]
+    (let [card (.querySelector (el "settings-grid") (str "[data-key='" key "']"))
+          input (.querySelector card "input")
+          value (if (= key (:key draft)) (:actual draft) default)]
+      (set! (.-value input) (str (.indexOf positions value)))
+      (.setAttribute input "aria-valuetext" value)
+      (set! (.-textContent (.querySelector card "output")) value)
+      (.setAttribute card "data-changed" (str (not= value default))))))
+
+(defn- settings! [root el state entries]
+  (let [change! (fn [draft]
+                  (let [old (:draft @state)]
+                    (set! (.-textContent (el "setting-note"))
+                          (if (and old draft (not= (:key old) (:key draft)))
+                            "One setting at a time for now. The previous setting is back at its default."
+                            ""))
+                    (doseq [error (.querySelectorAll (el "settings-grid") ".setting-error")]
+                      (set! (.-textContent error) ""))
+                    (sync-settings! el (swap! state assoc :draft draft :edited? true))))]
+    (doseq [{:keys [key id label default positions sentence]} entries]
+      (let [card (node (el "settings-grid") "section" "setting" nil)
+            title (node card "h3" nil nil)
+            line (node card "div" "setting-line" nil)
+            track (node line "div" "setting-track" nil)
+            input (node track "input" "setting-range" nil)
+            marker (node track "p" "setting-default" (str "Default " default))]
+        (.setAttribute card "data-key" key)
+        (link! root title id)
+        (node title "span" nil (str " " label))
+        (set! (.-type input) "range")
+        (set! (.-min input) "0")
+        (set! (.-max input) (str (dec (count positions))))
+        (set! (.-step input) "1")
+        (.setAttribute input "aria-label" label)
+        (node line "output" nil nil)
+        (set! (.. marker -style -textAlign)
+              (cond (= default (first positions)) "left"
+                    (= default (peek positions)) "right"
+                    :else "center"))
+        (node card "p" "setting-explanation" sentence)
+        (.setAttribute (node card "p" "setting-error" nil) "role" "alert")
+        (.addEventListener input "input"
+          (fn [_]
+            (let [actual (nth positions (.-valueAsNumber input))]
+              (change! (when (not= actual default) {:key key :default default :actual actual})))))))
+    (.addEventListener (el "defaults") "click" #(change! nil))
+    (sync-settings! el (swap! state assoc :entries entries))))
 
 (defn- heading! [root parent label description]
   (let [h (node parent "h3" nil nil)]
@@ -291,8 +370,20 @@
          " · Display " (seconds display)
          (when-let [engine (:engine row)] (str " · Engine " engine)))))
 
+(defn- failure! [panel reason row]
+  (set! (.-textContent panel) "")
+  (set! (.-hidden panel) (nil? reason))
+  (when reason
+    (node panel "h2" nil (str/capitalize (or (:status row) "Stopped")))
+    (node panel "p" nil (str/replace reason "-" " "))
+    (when (:check row)
+      (let [list (node panel "ul" nil nil)]
+        (doseq [[part {:keys [status reason]}] (get-in row [:check :parts])]
+          (node list "li" nil (str (words (name part)) " · " status
+                                   (when reason (str " · " (str/replace reason "-" " "))))))))))
+
 (defn ^:export mount
-  "Mount the checked timeline in root. Fetches base + a1/rounds only after mounting."
+  "Mount the checked timeline and draft controls in root."
   [root base]
   (.add (.-classList root) "ants-a1")
   (set! (.-innerHTML root) skeleton)
@@ -337,85 +428,104 @@
                 (hide! "playback" (nil? row))
                 (hide! "timeline" (nil? step))
                 (hide! "reading" (nil? step))
-                (hide! "failure" (or (nil? row) (= "ok" (:status row))))
                 (text! "timeline" "")
-                (when row
-                  (text! "timing" (if step (timing row) (str "Round " (:round row) " · " (:computed-at row))))
+                (doseq [class ["observation" "beliefs" "scores" "learning" "model" "events" "checks" "timing"]]
+                  (text! class ""))
+                (when step
+                  (text! "timing" (timing row))
                   (doseq [[i item] (map-indexed vector (:steps row))]
                     (let [button (node (el "timeline") "button" (:level item) (step-name item))]
                       (set! (.-type button) "button")
                       (when (= index i) (.setAttribute button "aria-current" "step"))
                       (.addEventListener button "click" #(manual! round i))))
-                  (doseq [class ["observation" "beliefs" "scores" "learning" "model" "events" "checks" "failure"]]
-                    (text! class ""))
-                  (if step
-                    (do (world! el row index)
-                        (observation! root (el "observation") step)
-                        (beliefs! root (el "beliefs") step)
-                        (scores! root (el "scores") step)
-                        (learning! root (el "learning") (:variables step))
-                        (model! root (el "model") (:variables step))
-                        (audit! el row)
-                        (turn! root row step))
-                    (let [panel (el "failure")]
-                      (node panel "h2" nil (str/capitalize (:status row)))
-                      (node panel "p" nil (str/replace (:reason row) "-" " "))
-                      (when (:check row)
-                        (let [list (node panel "ul" nil nil)]
-                          (doseq [[part {:keys [status reason]}] (get-in row [:check :parts])]
-                            (node list "li" nil (str (words (name part)) " · " status
-                                                     (when reason (str " · " (str/replace reason "-" " ")))))))))))
+                  (world! el row index)
+                  (observation! root (el "observation") step)
+                  (beliefs! root (el "beliefs") step)
+                  (scores! root (el "scores") step)
+                  (learning! root (el "learning") (:variables step))
+                  (model! root (el "model") (:variables step))
+                  (audit! el row)
+                  (turn! root row step))
                 (schedule!)))
-            (receive! [page new?]
-              (let [{:keys [seed started-at rounds reason] status :state} page
+            (receive! [page submitted?]
+              (let [{:keys [seed run rounds reason engine changed] status :state} page
                     old @state
-                    replaced? (or new? (not= started-at (:started-at old)))
-                    held (if replaced? [] (:rows old))
-                    rows (if (seq rounds) (into held rounds) held)]
+                    replaced? (not= run (:run old))
+                    held (if (or replaced? submitted?) [] (:rows old))
+                    rows (into held (filter #(seq (:steps %)) rounds))
+                    active (first changed)]
                 (when replaced?
+                  (swap! state assoc :rows [] :playing false)
+                  (show! 0 0)
                   (set! (.-value (el "seed")) seed))
-                (swap! state assoc :seed seed :started-at started-at :rows rows
-                       :status status :pending false)
-                (text! "progress" (str "Seed " seed " · " (count rows) " of " (:limit page) " rounds · "
+                (swap! state assoc :seed seed :run run :engine engine :active active :rows rows
+                       :draft (if (:edited? old) (:draft old) active)
+                       :status status :pending false :submitting false)
+                (sync-settings! el @state)
+                (failure! (el "failure") reason (peek rounds))
+                (text! "progress" (str (count rows) " of " (:limit page) " rounds · "
                                        (case status
-                                         "running" "Computing"
+                                         "running" (if (seq rows) "Computing" "Waiting for the first round…")
                                          "complete" "Complete"
                                          "stopped" (str "Stopped · " (str/replace reason "-" " ")))))
                 (cond
-                  (and (= status "stopped") (seq rounds)) (manual! (dec (count rows)) 0)
-                  replaced? (manual! 0 0)
+                  (and (= status "stopped") (seq rows))
+                  (manual! (dec (count rows)) (dec (count (:steps (peek rows)))))
+                  (or replaced? submitted?) (manual! 0 0)
                   (and (empty? (:rows old)) (seq rows)) (show! 0 0)
                   :else (do (@plot-update rows (:round old) (:step old)) (schedule!)))
                 (when (= status "running")
                   (reset! poll (js/setTimeout #(fetch! nil) 1000)))))
+            (refused! [{:keys [key reason]}]
+              (swap! state assoc :pending false :submitting false)
+              (sync-settings! el @state)
+              (text! "progress" (:prior-progress @state))
+              (let [card (some #(when (= key (.getAttribute % "data-key")) %)
+                               (array-seq (.querySelectorAll (el "settings-grid") ".setting")))]
+                (if card
+                  (do (toggle-settings! true)
+                      (set! (.-textContent (.querySelector card ".setting-error")) reason))
+                  (text! "draft-status" reason)))
+              (controls!)
+              (when (= "running" (:status @state))
+                (reset! poll (js/setTimeout #(fetch! nil) 1000))))
+            (toggle-settings! [open?]
+              (hide! "settings" (not open?))
+              (.setAttribute (el "settings-toggle") "aria-expanded" (str open?)))
             (fetch! [seed]
               (js/clearTimeout @poll)
-              (let [held (peek (:rows @state))
-                    url (str base "a1/rounds" (cond
-                                                (some? seed) (str "?seed=" seed)
-                                                held (str "?from=" (:round held))
-                                                :else ""))]
-                (swap! state assoc :pending true)
+              (let [url (run-url base seed @state)]
+                (swap! state assoc :pending true :submitting (some? seed)
+                       :prior-progress (.-textContent (el "progress")))
+                (when (some? seed)
+                  (text! "progress" "Waiting for the server to finish the round in progress, then starting…")
+                  (sync-settings! el @state))
                 (controls!)
                 (-> (js/fetch url #js {:cache "no-store"})
                     (.then (fn [response]
-                             (if (.-ok response)
+                             (if (or (.-ok response) (= 400 (.-status response)))
                                (.json response)
                                (throw (js/Error. "Unable to fetch Alice’s rounds.")))))
-                    (.then #(receive! (js->clj % :keywordize-keys true) (some? seed)))
+                    (.then (fn [data]
+                             (let [page (js->clj data :keywordize-keys true)]
+                               (if (:error page) (refused! page) (receive! page (some? seed))))))
                     (.catch (fn [_]
-                              (swap! state assoc :pending false :playing false :status "stopped")
+                              (swap! state assoc :pending false :submitting false :playing false :status "stopped")
+                              (sync-settings! el @state)
                               (text! "progress" "Could not read the live run. Try New run.")
                               (controls!))))))]
       (reset! plot-update (plots/mount! (el "over-time") world-at #(link! root %1 %2) manual! words))
+      (.addEventListener (el "settings-toggle") "click" #(toggle-settings! (.-hidden (el "settings"))))
+      (-> (js/fetch (str base "a1/settings") #js {:cache "no-store"})
+          (.then #(.json %))
+          (.then #(settings! root el state (js->clj % :keywordize-keys true)))
+          (.catch #(text! "setting-note" "Could not read the settings.")))
       (.addEventListener (el "seed-form") "submit"
         (fn [event]
           (.preventDefault event)
           (let [seed (.-valueAsNumber (el "seed"))]
             (when (and (not (:pending @state)) (playback/valid-seed? seed))
-              (if (= seed (:seed @state))
-                (manual! 0 0)
-                (fetch! seed))))))
+              (fetch! seed)))))
       (.addEventListener (el "previous-round") "click" #(manual! (dec (:round @state)) 0))
       (.addEventListener (el "next-round") "click" #(manual! (inc (:round @state)) 0))
       (.addEventListener (el "previous-step") "click" #(manual! (:round @state) (dec (:step @state))))

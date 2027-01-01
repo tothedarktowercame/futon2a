@@ -7,10 +7,14 @@ const {chromium} = require("playwright");
 const project = path.resolve(__dirname, "../../..");
 const read = file => fs.readFileSync(path.join(project, file), "utf8");
 const rows = [1, 2].map(n => JSON.parse(read(`test/resources/ants/a1/row-seed24-round${n}.json`)));
+const settings = JSON.parse(read("test/resources/ants/a1/settings.json"));
+const defaults = Object.fromEntries(settings.map(entry => [entry.key, entry.default]));
+const baseline = {seed: 24, run: "initial", "started-at": "2027-01-01T00:00:00Z",
+  engine: rows[0].engine, settings: defaults, changed: [], limit: 2};
 const css = read("resources/ants/a1/a1.css");
 const script = read("target/worker/a1.js");
 const html = read("resources/ants/a1/a1.html");
-const stopped = {seed: 24, "started-at": "2027-01-01T00:00:00Z", state: "stopped",
+const stopped = {...baseline, run: "stopped", state: "stopped",
   reason: "independent-check-failed", limit: 6, rounds: [{round: 1, status: "invalid",
     reason: "independent-check-failed", steps: [], events: [],
     check: {parts: {chains: {status: "failed", reason: "outgoing-counts"}}}}]};
@@ -19,10 +23,11 @@ async function open(browser, width, failed = false, host = null) {
   const page = await browser.newPage({viewport: {width, height: 1100}});
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
-  await page.addInitScript(({rows, failed, stopped}) => {
+  await page.addInitScript(({rows, failed, stopped, settings, baseline}) => {
     window.requests = [];
     window.turns = [];
     window.links = [];
+    window.queue = [];
     document.addEventListener("ants:turn", e => window.turns.push(e.detail));
     document.addEventListener("ants:variable", e => {
       window.links.push({key: e.detail.key, cancelable: e.cancelable});
@@ -30,12 +35,19 @@ async function open(browser, width, failed = false, host = null) {
     });
     window.fetch = async url => {
       window.requests.push(url);
-      const n = window.requests.length;
-      const data = failed || n > 2 ? {...stopped, seed: n > 2 ? 7 : 24} : {seed: 24, "started-at": "2027-01-01T00:00:00Z",
-        limit: 2, state: n === 1 ? "running" : "complete", rounds: [rows[n - 1]]};
-      return new Response(JSON.stringify(data), {status: 200});
+      if (url.endsWith("a1/settings")) return Response.json(settings);
+      const next = window.queue.shift();
+      if (next) {
+        if (next.hold) await new Promise(resolve => { window.release = resolve; });
+        return Response.json(next.body, {status: next.status || 200});
+      }
+      const params = new URL(url, location.href).searchParams;
+      if (failed || params.get("seed") === "7") return Response.json({...stopped, seed: failed ? 24 : 7});
+      if (params.has("seed")) return Response.json({...baseline, state: "complete", rounds: rows});
+      const first = !params.has("run");
+      return Response.json({...baseline, state: first ? "running" : "complete", rounds: [rows[first ? 0 : 1]]});
     };
-  }, {rows, failed, stopped});
+  }, {rows, failed, stopped, settings, baseline});
   const assets = {"/a1": ["text/html", html], "/a1.css": ["text/css", css],
     "/a1.js": ["text/javascript", script]};
   await page.route("**/*", route => {
@@ -88,7 +100,8 @@ test("the mounted timeline preserves every observation and event detail", () => 
     }
   }
   assert.deepEqual(await page.evaluate(() => window.turns), expected);
-  assert.deepEqual(await page.evaluate(() => window.requests), ["a1/rounds", "a1/rounds?from=1"]);
+  assert.deepEqual(await page.evaluate(() => window.requests),
+    ["a1/settings", "a1/rounds", "a1/rounds?run=initial&from=1"]);
   assert.match(await page.locator(".where").innerText(), /Below ground, empty-jawed/);
   assert.match(await page.locator(".nursery").innerText(), /2 stored/);
   assert.equal(await page.locator(".checks li").count(), 6);
@@ -101,8 +114,9 @@ test("the mounted timeline preserves every observation and event detail", () => 
     rows[0].steps[0].variables.policies[0].F.lo + " to " + rows[0].steps[0].variables.policies[0].F.hi);
   await page.locator(".next-step").click();
   await page.locator(".new-run").click();
+  await page.waitForFunction(() => window.turns.at(-1)?.t === 0);
   assert.equal(await page.locator(".timeline button").first().getAttribute("aria-current"), "step");
-  assert.equal(await page.evaluate(() => window.requests.length), 2);
+  assert.equal(await page.evaluate(() => window.requests.at(-1)), "a1/rounds?seed=24");
   await page.locator(".seed").fill("7");
   await page.locator(".new-run").click();
   await page.locator(".failure").waitFor();
@@ -169,7 +183,126 @@ test("a stopped run exposes the reason without inventing steps", () => browserTe
   assert.equal(await page.locator(".timeline").isVisible(), false);
   assert.equal(await page.locator(".timeline button").count(), 0);
   assert.deepEqual(await page.evaluate(() => window.turns), []);
-  assert.deepEqual(await page.evaluate(() => window.requests), ["a1/rounds"]);
+  assert.deepEqual(await page.evaluate(() => window.requests), ["a1/settings", "a1/rounds"]);
+}));
+
+async function openSettings(page) {
+  await page.locator(".plot-axis .axis-point").nth(19).waitFor();
+  await page.locator(".settings-toggle").click();
+  await page.locator(".setting").last().waitFor();
+}
+
+test("the ordered settings are keyboard drafts until New run", () => browserTest(async browser => {
+  const page = await open(browser, 900);
+  await openSettings(page);
+  const cards = page.locator(".setting");
+  assert.deepEqual(await cards.evaluateAll(els => els.map(el => el.dataset.key)), settings.map(e => e.key));
+  const before = await page.evaluate(() => window.requests.length);
+  for (const [i, entry] of settings.entries()) {
+    const card = cards.nth(i);
+    const input = card.locator("input");
+    assert.equal(await input.getAttribute("aria-valuetext"), entry.default);
+    assert.equal(await card.locator("output").innerText(), entry.default);
+    assert.equal(await card.locator(".setting-default").innerText(), "Default " + entry.default);
+    assert.equal(await card.locator(".setting-explanation").innerText(), entry.sentence);
+    assert.equal(await card.locator("a").getAttribute("href"), "/wip/wm-lean-supplement.html#" + entry.id);
+    await input.press("Home");
+    await input.press("ArrowLeft");
+    for (const value of entry.positions) {
+      assert.equal(await input.getAttribute("aria-valuetext"), value);
+      assert.equal(await card.locator("output").innerText(), value);
+      await input.press("ArrowRight");
+    }
+    assert.equal(await input.getAttribute("aria-valuetext"), entry.positions.at(-1));
+    await page.locator(".defaults").click();
+  }
+  await cards.nth(1).locator("a").click();
+  assert.deepEqual(await page.evaluate(() => window.links.at(-1)), {key: "β0", cancelable: true});
+  await cards.nth(0).locator("input").press("End");
+  assert.match(await page.locator(".active-model").innerText(), /^Default model · Seed 24 · Engine/);
+  assert.equal(await page.locator(".draft-status").innerText(), "Draft not yet run");
+  await cards.nth(1).locator("input").press("ArrowLeft");
+  assert.equal(await cards.nth(0).locator("output").innerText(), "1/8");
+  assert.match(await page.locator(".setting-note").innerText(), /one setting at a time for now/i);
+  await page.locator(".defaults").click();
+  assert.equal(await page.locator(".draft-status").innerText(), "");
+  assert.equal(await page.evaluate(() => window.requests.length), before);
+  assert.equal(await page.locator("[id]").count(), 0);
+}));
+
+test("each control submits its exact fraction with only the seed", () => browserTest(async browser => {
+  const page = await open(browser, 1440);
+  await openSettings(page);
+  const options = ["1/4", "1/2", "4/1", "4/1", "3/1", "8/1", "1/1", "0/1"];
+  const before = await page.evaluate(() => window.requests.length);
+  for (const [i, entry] of settings.entries()) {
+    const actual = options[i];
+    const input = page.locator(".setting-range").nth(i);
+    await input.press(actual === entry.positions[0] ? "Home" : "End");
+    const changed = [{key: entry.key, default: entry.default, actual}];
+    await page.evaluate(body => window.queue.push({body}), {...baseline,
+      run: "model-" + i, settings: {...defaults, [entry.key]: actual}, changed,
+      rounds: [], state: "complete"});
+    await page.locator(".new-run").click();
+    await page.waitForFunction(label => document.querySelector(".active-model").textContent.includes(label),
+      entry.label);
+    assert.equal(await page.locator(".draft-status").innerText(), "");
+  }
+  const requests = await page.evaluate(n => window.requests.slice(n), before);
+  assert.deepEqual(requests, settings.map((entry, i) =>
+    "a1/rounds?seed=24&" + encodeURIComponent(entry.key) + "=" + encodeURIComponent(options[i])));
+  console.log("settings requests", requests);
+  assert.equal(await page.evaluate(() => window.requests.filter(url => url.endsWith("a1/settings")).length), 1);
+}));
+
+test("a replacement clears the old timeline before the first new row", () => browserTest(async browser => {
+  const page = await open(browser, 1440);
+  await openSettings(page);
+  const changed = {...baseline, run: "new", settings: {...defaults, stop: "1/4"},
+    changed: [{key: "stop", default: "1/8", actual: "1/4"}]};
+  await page.evaluate(({changed, stopped, row}) => {
+    window.queue.push({hold: true, body: {...changed, state: "running", rounds: []}},
+      {hold: true, body: {...changed, run: "newer", state: "stopped", reason: stopped.reason,
+        rounds: [row, {...stopped.rounds[0], round: 2}]}});
+  }, {changed, stopped, row: rows[0]});
+  const before = await page.evaluate(() => window.requests.length);
+  await page.locator(".setting-range").first().press("End");
+  await page.locator(".new-run").press("Enter");
+  await page.waitForFunction(() => window.release);
+  assert.deepEqual(await page.evaluate(n => window.requests.slice(n), before), ["a1/rounds?seed=24&stop=1%2F4"]);
+  assert.match(await page.locator(".active-model").innerText(), /Replaced · Default model/);
+  assert.match(await page.locator(".progress").innerText(), /Waiting for the server to finish the round in progress/);
+  await page.evaluate(() => {window.release(); window.release = null;});
+  await page.waitForFunction(() => document.querySelector(".active-model").textContent.startsWith("Changed model"));
+  assert.match(await page.locator(".active-model").innerText(), /When to stop local work 1\/8 → 1\/4/);
+  assert.equal(await page.locator(".timeline button").count(), 0);
+  assert.equal(await page.locator(".plot-axis .axis-point").count(), 0);
+  assert.equal(await page.locator(".reading").isVisible(), false);
+  await page.waitForFunction(() => window.release);
+  assert.equal(await page.evaluate(() => window.requests.at(-1)), "a1/rounds?run=new&from=0");
+  await page.evaluate(() => window.release());
+  await page.locator(".failure").waitFor();
+  assert.match(await page.locator(".failure").innerText(), /independent check failed/);
+  assert.equal(await page.locator(".timeline button").count(), 8);
+  assert.equal(await page.locator(".timeline [aria-current]").innerText(), "Upper · 2");
+  assert.equal(await page.locator(".plot-axis .axis-point").count(), 8);
+}));
+
+test("a refused setting leaves the current model and observations in place", () => browserTest(async browser => {
+  const page = await open(browser, 900);
+  await openSettings(page);
+  await page.locator(".setting-range").first().press("End");
+  await page.locator(".next-step").click();
+  const before = await page.locator(".active-model, .timeline, .progress").allTextContents();
+  await page.evaluate(() => window.queue.push({status: 400,
+    body: {error: "invalid-setting", key: "stop", reason: "value is outside the allowed positions"}}));
+  await page.locator(".new-run").click();
+  await page.waitForFunction(() => document.querySelector(".setting-error").textContent.length > 0);
+  assert.equal(await page.locator(".setting-error").first().innerText(), "value is outside the allowed positions");
+  assert.deepEqual(await page.locator(".active-model, .timeline, .progress").allTextContents(), before);
+  assert.equal(await page.locator(".timeline [aria-current]").innerText(), "Lower 0 · 1");
+  assert.equal(await page.locator(".plot-axis .axis-point").count(), 20);
+  assert.equal(await page.locator(".draft-status").innerText(), "Draft not yet run");
 }));
 
 test("supplement layout and standalone screenshots", {skip: !process.env.A1_SUPPLEMENT},
@@ -178,6 +311,13 @@ test("supplement layout and standalone screenshots", {skip: !process.env.A1_SUPP
     assert.ok(styles.length);
     for (const width of [1440, 900]) {
       const page = await open(browser, width, false, styles.join("\n"));
+      await openSettings(page);
+      const ranges = await page.locator(".setting-range").evaluateAll(inputs => inputs.map(input =>
+        [input.getBoundingClientRect().width, input.closest(".setting").getBoundingClientRect().width]));
+      assert.equal(ranges.length, 8);
+      assert.ok(ranges.every(([w, parent]) => w > 150 && w > parent * 0.6));
+      console.log(width, "slider widths", ranges);
+      assert.equal(await page.evaluate(() => window.requests[0]), "/wip/a1/settings");
       await page.locator(".next-step").click();
       await page.locator(".model summary").click();
       const cells = await page.locator(".ants-a1 table").evaluateAll(tables => tables.map(table => {
@@ -198,6 +338,8 @@ test("supplement layout and standalone screenshots", {skip: !process.env.A1_SUPP
     if (process.env.A1_SCREENSHOTS) {
       for (const width of [390, 900, 1440]) {
         const page = await open(browser, width);
+        await openSettings(page);
+        await page.locator(".setting-range").first().press("End");
         await page.locator(".next-round").waitFor({state: "attached"});
         await page.locator(".plot-axis .axis-point").nth(19).waitFor();
         const columns = await page.locator(".plot-grid").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length);
