@@ -190,3 +190,27 @@
     (is (= :soft-likelihood-log (:reason refused)))
     (is (= altered (dissoc (first (:receipts refused)) :logK)))
     (is (nil? (:record refused)))))
+
+(deftest asymmetric-likelihood-reads-one-state-row-at-a-time
+  (let [counts (assoc-in upper [:a 0 1] 5)
+        initial (trial/begin (model/input :upper counts))
+        local (lower/run (world/start 42) lower-counts (link/first-prior counts) 0)
+        x (:estimate local)
+        result (link/step-up initial local)
+        terminal (-> (:state result) (step 1) (step 3))
+        {:keys [record verdict status]} (link/finish-upper terminal)
+        likelihood (get-in record [:rcv 0 :likelihood])
+        ;; Row zero has mass [8 5 1 1]/15. Each other row has one 8
+        ;; and three ones, with total 11. These products use the counts directly.
+        [x0 x1 x2 x3] (mapv double x)
+        expected [(/ (* (Math/pow 8 x0) (Math/pow 5 x1)) 15)
+                  (/ (Math/pow 8 x1) 11)
+                  (/ (Math/pow 8 x2) 11)
+                  (/ (Math/pow 8 x3) 11)]]
+    (is (every? #(< 0 % 1) x))
+    (is (= :ok status (:status result)))
+    (is (= :valid (:run verdict) (get-in verdict [:counts :QCountsValid])))
+    (is (= verdict (trial/check-record record)))
+    (is (= 4 (count likelihood)))
+    (doseq [[want got] (map vector expected likelihood)]
+      (is (< (abs (- want (double got))) 1e-7)))))

@@ -1,0 +1,107 @@
+(ns ants.a1.round
+  "One upper trial with a stopped lower trial at each observation.
+  Lower counts pass directly between runs. The rounded carry chain is not yet checked."
+  (:require [ants.a1.link :as link]
+            [ants.a1.lower :as lower]
+            [ants.a1.model :as model]
+            [ants.a1.world :as world]
+            [futon2.aif.generic.trial :as trial]))
+
+(defn- check-trace [start events expected]
+  (loop [current start, remaining events]
+    (if-let [event (first remaining)]
+      (let [[after replayed] (world/act current (:action event))]
+        (if (= replayed (dissoc event :level :turn :step))
+          (recur after (rest remaining))
+          {:status :refused :reason :event-mismatch :turn (:turn event) :step (:step event)}))
+      (when-not (= current expected)
+        {:status :refused :reason :world-mismatch}))))
+
+(defn- check-joins [priors lowers upper]
+  (let [down (link/check-handoffs priors upper)
+        receipts (:rcv upper)]
+    (cond
+      (not= :ok (:status down)) down
+      (not= priors (mapv :dHanded lowers)) {:status :refused :reason :lower-prior-mismatch}
+      (not= (count lowers) (count receipts)) {:status :refused :reason :receipt-count-mismatch}
+      :else (some #(when-not (= :ok (:status %)) %)
+                  (map link/check-upward lowers receipts)))))
+
+(defn- finish [start state {:keys [world events priors records counts] :as result}]
+  (let [{:keys [status record verdict] :as finished} (link/finish-upper state)]
+    (if (= :ok status)
+      (or (check-joins priors (:lower records) record)
+          (check-trace start events world)
+          (assoc result :status :ok :receipts (:rcv record)
+                 :records (assoc records :upper record)
+                 :verdicts (assoc (:verdicts result) :upper verdict)
+                 :counts (assoc counts :upper
+                                {:a (get-in record [:wholeCounts :aAfter])
+                                 :c (get-in record [:wholeCounts :cAfter])
+                                 :d (:dAfter record) :e (:eAfter record)})))
+      finished)))
+
+(defn- add-local [result local prior turn elapsed]
+  (let [events (map-indexed (fn [step event]
+                              (assoc event :level :lower :turn turn :step step))
+                            (:events local))]
+    (-> result
+        (assoc :world (:world local) :next-reading (:next-reading local))
+        (assoc-in [:counts :lower] (:counts local))
+        (update :events into events)
+        (update :priors conj prior)
+        (update-in [:records :lower] conj (:record local))
+        (update-in [:verdicts :lower] conj (:verdict local))
+        (update-in [:timings :lower-ms] conj elapsed))))
+
+(defn- run-trials [start upper-counts lower-counts reading]
+  (loop [state (trial/begin (model/input :upper upper-counts))
+         prior (link/first-prior upper-counts)
+         result {:world start :counts {:lower lower-counts} :next-reading reading
+                 :events [] :priors [] :records {:lower []} :verdicts {:lower []}
+                 :timings {:lower-ms []}}]
+    (cond
+      (not= :ok (:status state)) state
+      (map? prior) prior
+      :else
+      (let [turn (count (:priors result))
+            started (System/nanoTime)
+            local (lower/run (:world result) (get-in result [:counts :lower])
+                             prior (:next-reading result))
+            elapsed (/ (- (System/nanoTime) started) 1e6)]
+        (if (not= :ok (:status local))
+          local
+          (let [after (add-local result local prior turn elapsed)
+                ;; Only the estimate and its evidence of certification cross the link.
+                message (assoc (select-keys local [:status :estimate :verdict])
+                               :record (select-keys (:record local) [:smoothed]))
+                step (link/step-up state message)
+                next-state (:state step)
+                choice (:action next-state)]
+            (cond
+              (not= :ok (:status step)) step
+              (some? (:stop next-state)) (finish start next-state after)
+              (= :selected (:status choice))
+              (let [[moved event] (world/act (:world after) (world/upper-actions (:action choice)))]
+                (recur next-state (link/next-prior next-state)
+                       (-> after
+                           (assoc :world moved)
+                           (update :events conj (assoc event :level :upper :turn turn :step turn)))))
+              (= :selected-tied (:status choice))
+              {:status :indeterminate :reason :tied-actions :actions (:actions choice)}
+              :else choice)))))))
+
+(defn run-round
+  "Run one upper round from READING. Publish events and learned counts only
+  after all records, joins and the world replay pass. Upper time includes
+  handoffs and replay, excluding the three timed lower runs."
+  [world upper-counts lower-counts reading]
+  (let [started (System/nanoTime)
+        result (run-trials world upper-counts lower-counts reading)
+        elapsed (/ (- (System/nanoTime) started) 1e6)]
+    (if (= :ok (:status result))
+      (assoc-in result [:timings :upper-ms]
+                (- elapsed (reduce + (get-in result [:timings :lower-ms]))))
+      (assoc (select-keys result [:status :reason :actions :index :turn :step :verdict
+                                 :numbers :receipts :delta :n])
+             :world world :events []))))
