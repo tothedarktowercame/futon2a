@@ -177,8 +177,31 @@
   .ants-a1 .policies tr { border-bottom: 1px solid var(--rule) }
 }
 
-.ants-a1 .over-time {
+.ants-a1 .comparison, .ants-a1 .over-time {
   margin-top: 1.5rem; border-top: 2px solid #92b39a; padding-top: 1rem;
+}
+.ants-a1 .comparison-note, .ants-a1 .comparison-label {
+  color: var(--muted); font-size: .9rem; margin: .55rem 0;
+}
+.ants-a1 .comparison-label { font-weight: 650 }
+.ants-a1 .comparison-divergence {
+  background: #eaf1e6; border-left: 3px solid #92b39a;
+  padding: .7rem .85rem; margin: .8rem 0;
+}
+.ants-a1 .comparison-divergence button, .ants-a1 .run-default { margin-top: .5rem }
+.ants-a1 .comparison .comparison-summary { margin: .9rem 0 !important }
+.ants-a1 .comparison-summary td, .ants-a1 .comparison-summary th {
+  text-align: left !important; white-space: normal !important;
+}
+.ants-a1 .comparison-summary td span { display: block }
+.ants-a1 .comparison-pair {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .9rem; margin-top: .9rem;
+}
+.ants-a1 .comparison-side { min-width: 0 }
+.ants-a1 .comparison-side .plot { min-height: calc(100% - 2.8rem) }
+@container (max-width: 40rem) {
+  .ants-a1 .comparison-pair { grid-template-columns: minmax(0, 1fr); gap: .35rem; margin-top: 1.1rem }
 }
 .ants-a1 .over-time summary {
   font: 600 1.5rem/1.3 Georgia, serif; color: var(--forest); cursor: pointer;

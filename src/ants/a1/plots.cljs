@@ -22,11 +22,22 @@
              s (range (count (:steps row)))]
          (point row r s world-at))))
 
+(defn step-key [{:keys [round level run t]}]
+  ;; Each local run precedes the upper reading it informs.
+  (if (= level "lower") [round (* 2 run) t] [round (inc (* 2 t)) 0]))
+
+(defn aligned [baseline rows world-at]
+  (let [index #(into {} (map (juxt step-key identity) (timeline % world-at)))
+        left (index baseline)
+        right (index rows)]
+    (mapv (fn [key] [(left key) (right key)])
+          (sort (into (set (keys left)) (keys right))))))
+
 (defn- series [label read]
   {:label label :read read})
 
 (defn- vector-chart [points key level caption path]
-  (let [read (fn [p] (when (= level (:level p)) (get-in (:variables p) path)))
+  (let [read (fn [p] (when (or (nil? level) (= level (:level p))) (get-in (:variables p) path)))
         labels (mapv :name (some read points))]
     {:key key :level level :caption caption :range (when (not= key "e") [0 1])
      :series (mapv (fn [i label] (series label #(get-in (read %) [i :value])))
@@ -91,8 +102,9 @@
           (svg! svg "line" {:class "round-edge" :x1 edge :x2 edge :y1 6 :y2 82})
           (set! (.-textContent (svg! svg "text" {:x (+ edge 3) :y 12 :class "round-label"}))
                 (str "R" (:round p)))))
-      (svg! svg "line" {:class (str "plot-tick " (:level p)) :x1 (x i) :x2 (x i)
-                        :y1 86 :y2 (if (= "upper" (:level p)) 95 91)}))
+      (when-not (:gap? p)
+        (svg! svg "line" {:class (str "plot-tick " (:level p)) :x1 (x i) :x2 (x i)
+                          :y1 86 :y2 (if (= "upper" (:level p)) 95 91)})))
     {:svg svg :x x}))
 
 (defn- value-text [label v]
@@ -130,10 +142,13 @@
   (str/join ", " (map (fn [{:keys [label values]}]
                         (str label " " (value-text label (nth values i)))) series)))
 
-(defn- plot! [parent points {:keys [key level caption series] :as chart} link! words]
+(defn- plot! [parent points {:keys [key level caption series run-label] :as chart} link! words]
   (let [card (label! parent "section" "plot" nil)
         head (label! card "h3" nil nil)
-        _ (if (= key "world") (label! head "span" nil "World") (link! head key))
+        _ (case key
+            "world" (label! head "span" nil "World")
+            "store" (label! head "span" nil "Store")
+            (link! head key))
         _ (label! head "span" "plot-caption" caption)
         {:keys [svg x]} (chart-frame! card points caption)
         series (mapv #(assoc % :label (get words (:label %) (:label %))
@@ -149,7 +164,7 @@
                           (label! item "span" "series-name" label)
                           (label! item "strong" "current-value" nil)))
                       (range) series)
-        marker (svg! svg "line" {:class "plot-cursor" :y1 5 :y2 96})]
+        marker (when-not run-label (svg! svg "line" {:class "plot-cursor" :y1 5 :y2 96}))]
     (.setAttribute card "data-key" key)
     (when level (.setAttribute card "data-level" level))
     (when (and (seq values) (not= key "world"))
@@ -162,14 +177,46 @@
             style (cond (= key "world") :strip (contains? #{"a" "c" "d" "e"} key) :stop)]
         (draw-series! svg points x position i line style)))
     (let [last-index (last (keep-indexed (fn [i p] (when (some? p) i)) (:values (first series))))
-          text (str caption " · Latest: " (if last-index (label-values series last-index) "No observations"))]
+          text (str (when run-label (str run-label " · ")) caption " · Latest: "
+                    (if last-index (label-values series last-index) "No observations"))]
       (.setAttribute svg "aria-label" text)
-      (set! (.-textContent (.querySelector svg "title")) text))
+      (set! (.-textContent (.querySelector svg "title")) text)
+      (when run-label
+        (doseq [[el {:keys [label values]}] (map vector current series)]
+          (set! (.-textContent el) (value-text label (when last-index (nth values last-index)))))))
     (fn [index]
       (doseq [[el {:keys [label values]}] (map vector current series)]
         (set! (.-textContent el) (value-text label (nth values index))))
-      (.setAttribute marker "x1" (x index))
-      (.setAttribute marker "x2" (x index)))))
+      (when marker
+        (.setAttribute marker "x1" (x index))
+        (.setAttribute marker "x2" (x index))))))
+
+(defn comparison! [parent pairs labels link! words]
+  (let [slots (mapv #(select-keys (some identity %) [:round :level :run :t :step-index]) pairs)
+        sides (mapv (fn [side]
+                      (mapv (fn [slot pair] (or (nth pair side) (assoc slot :gap? true)))
+                            slots pairs))
+                    [0 1])
+        points (mapcat identity sides)
+        belief (vector-chart points "Q(s)" nil "Belief" [(keyword "Q(s)")])
+        specs [belief
+               {:key "G" :caption "Expected free energy of the best policy for the chosen action"
+                :series [(series "G" #(get-in % [:best :G :value]))]}
+               {:key "stop" :caption "Opening uncertainty and stopping bound" :range [0 1]
+                :series [(series "Uncertainty" #(get-in % [:variables :stop :value :value]))
+                         (series "Bound" #(get-in % [:variables :stop :bound :value]))]}
+               {:key "store" :caption "Crumbs stored before this reading"
+                :series [(series "Store" #(get-in % [:world :store]))]}]]
+    (doseq [{:keys [series] :as chart} specs]
+      (let [pair (label! parent "div" "comparison-pair" nil)
+            values (for [p points {:keys [read]} series :let [v (read p)] :when (some? v)] v)
+            range (or (:range chart) (when (seq values) [(apply min values) (apply max values)]) [0 1])]
+        (doseq [[side points label] (map vector ["default" "changed"] sides labels)]
+          (let [panel (label! pair "div" "comparison-side" nil)]
+            (.setAttribute panel "data-side" side)
+            (label! panel "p" "comparison-label" label)
+            (plot! panel points (assoc chart :run-label label :range range)
+                   link! words)))))))
 
 (defn- axis! [parent points select!]
   (let [axis (label! parent "div" "plot-axis" nil)]

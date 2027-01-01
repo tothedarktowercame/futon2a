@@ -7,6 +7,8 @@ const {chromium} = require("playwright");
 const project = path.resolve(__dirname, "../../..");
 const read = file => fs.readFileSync(path.join(project, file), "utf8");
 const rows = [1, 2].map(n => JSON.parse(read(`test/resources/ants/a1/row-seed24-round${n}.json`)));
+const changedRows = Object.fromEntries([["0/1", "0"], ["1/4", "1-4"]].map(([value, name]) =>
+  [value, [1, 2].map(n => JSON.parse(read(`test/resources/ants/a1/row-seed24-stop-${name}-round${n}.json`)))]));
 const settings = JSON.parse(read("test/resources/ants/a1/settings.json"));
 const defaults = Object.fromEntries(settings.map(entry => [entry.key, entry.default]));
 const baseline = {seed: 24, run: "initial", "started-at": "2027-01-01T00:00:00Z",
@@ -19,7 +21,7 @@ const stopped = {...baseline, run: "stopped", state: "stopped",
     reason: "independent-check-failed", steps: [], events: [],
     check: {parts: {chains: {status: "failed", reason: "outgoing-counts"}}}}]};
 
-async function open(browser, width, failed = false, host = null) {
+async function open(browser, width, failed = false, host = null, initialRows = rows) {
   const page = await browser.newPage({viewport: {width, height: 1100}});
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -47,7 +49,7 @@ async function open(browser, width, failed = false, host = null) {
       const first = !params.has("run");
       return Response.json({...baseline, state: first ? "running" : "complete", rounds: [rows[first ? 0 : 1]]});
     };
-  }, {rows, failed, stopped, settings, baseline});
+  }, {rows: initialRows, failed, stopped, settings, baseline: {...baseline, engine: initialRows[0].engine}});
   const assets = {"/a1": ["text/html", html], "/a1.css": ["text/css", css],
     "/a1.js": ["text/javascript", script]};
   await page.route("**/*", route => {
@@ -305,6 +307,93 @@ test("a refused setting leaves the current model and observations in place", () 
   assert.equal(await page.locator(".draft-status").innerText(), "Draft not yet run");
 }));
 
+function changedPage(value, extras = {}) {
+  return {...baseline, run: "changed-" + value, state: "complete", rounds: changedRows[value],
+    changed: [{key: "stop", default: "1/8", actual: value}], settings: {...defaults, stop: value}, ...extras};
+}
+
+async function submitChanged(page, value, extras) {
+  await page.evaluate(body => window.queue.push({body}), changedPage(value, extras));
+  await page.locator(".setting-range").first().press(value === "0/1" ? "Home" : "End");
+  await page.locator(".new-run").click();
+  await page.waitForFunction(() => document.querySelector(".active-model").textContent.startsWith("Changed model"));
+}
+
+function firstDifference(base, changed) {
+  const sameReading = (a, b) => a.level === b.level && a.run === b.run && a.t === b.t;
+  for (const [i, row] of base.entries()) {
+    for (const a of row.steps) {
+      const b = changed[i].steps.find(step => sameReading(a, step));
+      if (!b || a.variables.u !== b.variables.u ||
+          a.variables.stop?.stopped !== b.variables.stop?.stopped ||
+          a.variables.o?.name !== b.variables.o?.name) {
+        return {round: row.round, level: a.level, run: a.run, t: a.t};
+      }
+    }
+  }
+}
+
+test("the first divergence and the gaps come from the aligned readings", () => browserTest(async browser => {
+  for (const [value, reading] of [["0/1", 1], ["1/4", 0]]) {
+    const page = await open(browser, 1440);
+    await openSettings(page);
+    await submitChanged(page, value);
+    const expected = firstDifference(rows, changedRows[value]);
+    assert.deepEqual(expected, {round: 1, level: "lower", run: 0, t: reading});
+    const comparison = page.locator(".comparison");
+    const divergence = comparison.locator(".divergence-text");
+    assert.match(await divergence.innerText(), new RegExp(`Round 1, lower run 0, reading ${reading}\\.`));
+    console.log("divergence", value, await divergence.innerText());
+    await comparison.locator(".show-divergence").click();
+    const {round, level, run, t} = await page.evaluate(() => window.turns.at(-1));
+    assert.deepEqual({round, level, run, t}, expected);
+    const sides = side => comparison.locator(`[data-side="${side}"] .plot[data-key="Q(s)"]`);
+    const present = value === "0/1" ? "changed" : "default";
+    const missing = present === "changed" ? "default" : "changed";
+    const slot = value === "0/1" ? 2 : 1;
+    assert.equal(await sides(present).locator(`circle[data-index="${slot}"]`).count(), 4);
+    assert.equal(await sides(missing).locator(`circle[data-index="${slot}"]`).count(), 0);
+    const nextUpper = value === "0/1" ? 3 : 2;
+    const afterGap = side => sides(side).locator(`circle[data-index="${nextUpper}"]`).first();
+    assert.equal(await afterGap("default").getAttribute("cx"), await afterGap("changed").getAttribute("cx"));
+    assert.equal(await comparison.locator("svg[aria-label] > title").count(), 8);
+    assert.equal(await comparison.locator(".comparison-summary tbody tr").count(), 2);
+    const [left, right] = await comparison.locator(".comparison-summary tbody tr").first().locator("td")
+      .evaluateAll(cells => cells.map(cell => [...cell.children].map(line => line.textContent)));
+    assert.deepEqual(left, ["0 stored · 0 deliveries", "4 actions", "Lower stops 1, 1, 0"]);
+    assert.deepEqual(right, value === "0/1" ? ["1 stored · 1 delivery", "8 actions", "Lower stops 2, 2, 2"]
+                                           : ["0 stored · 0 deliveries", "4 actions", "Lower stops 0, 2, 0"]);
+    assert.deepEqual(await page.evaluate(() => window.requests),
+      ["a1/settings", "a1/rounds", "a1/rounds?run=initial&from=1",
+        "a1/rounds?seed=24&stop=" + encodeURIComponent(value)]);
+    assert.equal(await page.locator("[id]").count(), 0);
+    await page.close();
+  }
+}));
+
+test("a new seed or engine drops the saved default until the visitor runs one", () => browserTest(async browser => {
+  for (const change of [{seed: 25}, {engine: "new-engine"}]) {
+    const page = await open(browser, 900);
+    await openSettings(page);
+    if (change.seed) await page.locator(".seed").fill(String(change.seed));
+    await submitChanged(page, "0/1", change);
+    const offer = page.locator(".run-default");
+    await offer.waitFor();
+    assert.equal(await page.locator(".comparison-pair").count(), 0);
+    assert.equal(await page.evaluate(() => window.requests.length), 4);
+    const seed = change.seed || baseline.seed;
+    await page.evaluate(body => window.queue.push({body}),
+      {...baseline, ...change, run: "fresh-default", state: "complete", rounds: rows});
+    await offer.click();
+    await page.waitForFunction(() => document.querySelector(".active-model").textContent.startsWith("Default model"));
+    assert.deepEqual(await page.evaluate(() => window.requests.slice(3)),
+      [`a1/rounds?seed=${seed}&stop=0%2F1`, `a1/rounds?seed=${seed}`]);
+    assert.equal(await page.locator(".comparison").isVisible(), false);
+    assert.equal(await page.locator(".draft-status").innerText(), "Draft not yet run");
+    await page.close();
+  }
+}));
+
 test("supplement layout and standalone screenshots", {skip: !process.env.A1_SUPPLEMENT},
   () => browserTest(async browser => {
     const styles = fs.readFileSync(process.env.A1_SUPPLEMENT, "utf8").match(/<style\b[^>]*>[\s\S]*?<\/style>/gi);
@@ -334,18 +423,25 @@ test("supplement layout and standalone screenshots", {skip: !process.env.A1_SUPP
       })));
       assert.ok(plots.every(({width, parent}) => width > 260 && width > parent * 0.9));
       console.log(width, "plot widths", [...new Set(plots.map(p => Math.round(p.width)))]);
+      await page.close();
     }
     if (process.env.A1_SCREENSHOTS) {
       for (const width of [390, 900, 1440]) {
-        const page = await open(browser, width);
+        const screenshotRows = process.env.A1_DEFAULT_ROWS
+          ? [1, 2].map(n => JSON.parse(fs.readFileSync(path.join(process.env.A1_DEFAULT_ROWS, `default-${n}.json`)))) : rows;
+        const page = await open(browser, width, false, null, screenshotRows);
         await openSettings(page);
-        await page.locator(".setting-range").first().press("End");
-        await page.locator(".next-round").waitFor({state: "attached"});
-        await page.locator(".plot-axis .axis-point").nth(19).waitFor();
+        await submitChanged(page, "0/1", {engine: screenshotRows[0].engine});
+        await page.locator(".comparison-pair").first().waitFor();
         const columns = await page.locator(".plot-grid").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length);
         if (width === 390) assert.equal(columns, 1);
         if (width === 1440) assert.ok(columns === 2 || columns === 3);
-        await page.screenshot({path: path.join(process.env.A1_SCREENSHOTS, `alice-${width}.png`), fullPage: true});
+        const pairColumns = await page.locator(".comparison-pair").first()
+          .evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+        assert.equal(pairColumns, width === 390 ? 1 : 2);
+        await page.screenshot({path: path.join(process.env.A1_SCREENSHOTS, `alice-${width}.png`),
+          fullPage: true, timeout: 15000});
+        await page.close();
       }
     }
   }));

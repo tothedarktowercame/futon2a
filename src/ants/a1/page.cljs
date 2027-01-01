@@ -1,6 +1,7 @@
 (ns ants.a1.page
   "Alice's checked two-level timeline. Mount explicitly in a host element."
-  (:require [ants.a1.plots :as plots]
+  (:require [ants.a1.compare :as compare]
+            [ants.a1.plots :as plots]
             [ants.worker.board-playback :as playback]
             [ants.worker.board-tutorial :as tutorial]
             [clojure.string :as str]))
@@ -86,6 +87,7 @@
           <section class='model'></section>
           <div class='audit'><section class='events'></section><section class='checks'></section></div>
         </section>
+        <section class='comparison' hidden></section>
         <details class='over-time' open hidden><summary>Over time</summary></details>"))
 
 (defn- node [parent tag class text]
@@ -117,14 +119,16 @@
         (.set params "from" (str (or (:round (peek rows)) 0)))))
     (str base "a1/rounds" (when (seq (.toString params)) (str "?" (.toString params))))))
 
-(defn- model-label [{:keys [active entries seed engine submitting]}]
+(defn- model-name [{:keys [active entries]}]
   (let [{:keys [key default actual]} active
         label (some #(when (= key (:key %)) (:label %)) entries)]
-    (when (some? seed)
-      (str (when submitting "Replaced · ")
-           (if active (str "Changed model: " (or label key) " " default " → " actual)
-               "Default model")
-           " · Seed " seed (when engine (str " · Engine " engine))))))
+    (if active (str "Changed model: " (or label key) " " default " → " actual)
+        "Default model")))
+
+(defn- model-label [{:keys [seed engine submitting] :as state}]
+  (when (some? seed)
+    (str (when submitting "Replaced · ") (model-name state)
+         " · Seed " seed (when engine (str " · Engine " engine)))))
 
 (defn- sync-settings! [el {:keys [entries draft active] :as state}]
   (set! (.-textContent (el "active-model")) (model-label state))
@@ -392,6 +396,7 @@
         poll (atom nil)
         play (atom nil)
         plot-update (atom nil)
+        comparison-key (atom nil)
         text! (fn [class text] (set! (.-textContent (el class)) text))
         hide! (fn [class hide] (set! (.-hidden (el class)) hide))
         disable! (fn [class disabled] (set! (.-disabled (el class)) disabled))
@@ -406,7 +411,19 @@
                 (disable! "next-step" (>= step (dec (count (:steps (current))))))
                 (disable! "play" (or (empty? rows) (and (at-end?) (not= "running" (:status @state)))))
                 (disable! "new-run" pending)
+                (when-let [button (el "run-default")] (set! (.-disabled button) (boolean pending)))
                 (text! "play" (if playing "Pause" "Play"))))
+            (comparison! []
+              (let [{:keys [baseline engine active rows] :as current} @state
+                    label (model-name current)
+                    key [baseline engine active rows label]]
+                (when (not= key @comparison-key)
+                  (reset! comparison-key key)
+                  (compare/render! (el "comparison") current label world-at #(link! root %1 %2)
+                                   (fn [round step]
+                                     (manual! round step)
+                                     (.scrollIntoView (el "playback")))
+                                   #(fetch! (:seed @state) nil) words))))
             (schedule! []
               (js/clearTimeout @play)
               (when (and (at-end?) (not= "running" (:status @state)))
@@ -458,10 +475,13 @@
                   (swap! state assoc :rows [] :playing false)
                   (show! 0 0)
                   (set! (.-value (el "seed")) seed))
-                (swap! state assoc :seed seed :run run :engine engine :active active :rows rows
-                       :draft (if (:edited? old) (:draft old) active)
-                       :status status :pending false :submitting false)
+                (swap! state (fn [current]
+                               (let [next (assoc current :seed seed :run run :engine engine :active active :rows rows
+                                                 :draft (if (:edited? old) (:draft old) active)
+                                                 :status status :pending false :submitting false)]
+                                 (assoc next :baseline (compare/remember (:baseline old) next)))))
                 (sync-settings! el @state)
+                (comparison!)
                 (failure! (el "failure") reason (peek rounds))
                 (text! "progress" (str (count rows) " of " (:limit page) " rounds · "
                                        (case status
@@ -475,7 +495,7 @@
                   (and (empty? (:rows old)) (seq rows)) (show! 0 0)
                   :else (do (@plot-update rows (:round old) (:step old)) (schedule!)))
                 (when (= status "running")
-                  (reset! poll (js/setTimeout #(fetch! nil) 1000)))))
+                  (reset! poll (js/setTimeout #(fetch! nil nil) 1000)))))
             (refused! [{:keys [key reason]}]
               (swap! state assoc :pending false :submitting false)
               (sync-settings! el @state)
@@ -488,13 +508,13 @@
                   (text! "draft-status" reason)))
               (controls!)
               (when (= "running" (:status @state))
-                (reset! poll (js/setTimeout #(fetch! nil) 1000))))
+                (reset! poll (js/setTimeout #(fetch! nil nil) 1000))))
             (toggle-settings! [open?]
               (hide! "settings" (not open?))
               (.setAttribute (el "settings-toggle") "aria-expanded" (str open?)))
-            (fetch! [seed]
+            (fetch! [seed draft]
               (js/clearTimeout @poll)
-              (let [url (run-url base seed @state)]
+              (let [url (run-url base seed (assoc @state :draft draft))]
                 (swap! state assoc :pending true :submitting (some? seed)
                        :prior-progress (.-textContent (el "progress")))
                 (when (some? seed)
@@ -518,17 +538,19 @@
       (.addEventListener (el "settings-toggle") "click" #(toggle-settings! (.-hidden (el "settings"))))
       (-> (js/fetch (str base "a1/settings") #js {:cache "no-store"})
           (.then #(.json %))
-          (.then #(settings! root el state (js->clj % :keywordize-keys true)))
+          (.then (fn [data]
+                   (settings! root el state (js->clj data :keywordize-keys true))
+                   (comparison!)))
           (.catch #(text! "setting-note" "Could not read the settings.")))
       (.addEventListener (el "seed-form") "submit"
         (fn [event]
           (.preventDefault event)
           (let [seed (.-valueAsNumber (el "seed"))]
             (when (and (not (:pending @state)) (playback/valid-seed? seed))
-              (fetch! seed)))))
+              (fetch! seed (:draft @state))))))
       (.addEventListener (el "previous-round") "click" #(manual! (dec (:round @state)) 0))
       (.addEventListener (el "next-round") "click" #(manual! (inc (:round @state)) 0))
       (.addEventListener (el "previous-step") "click" #(manual! (:round @state) (dec (:step @state))))
       (.addEventListener (el "next-step") "click" #(manual! (:round @state) (inc (:step @state))))
       (.addEventListener (el "play") "click" #(do (swap! state update :playing not) (schedule!)))
-      (fetch! nil))))
+      (fetch! nil nil))))
