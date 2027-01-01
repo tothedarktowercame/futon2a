@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ant board · Drawing test</title>
+  <link rel="stylesheet" href="board.css">
+  <script defer src="board.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Ant board</h1>
+    <p class="notice">board drawing test: moves here are scripted by the test fixture, not chosen by the ants</p>
+    <div class="controls">
+      <select id="fixture" aria-label="Board fixture">
+        <option value="large">15 × 15 · Six ants</option>
+        <option value="small">7 × 7 · Two ants</option>
+        <option value="invalid">Outside the board</option>
+      </select>
+      <button id="back" aria-label="Previous round" aria-keyshortcuts="ArrowLeft">←</button>
+      <span id="round"></span>
+      <button id="next" aria-label="Next round" aria-keyshortcuts="ArrowRight">→</button>
+    </div>
+    <p id="status" role="status"></p>
+    <div id="board" role="group" aria-label="Ant positions"></div>
+  </main>
+</body>
+</html>

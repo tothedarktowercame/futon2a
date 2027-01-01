@@ -42,6 +42,8 @@
                  :replace-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
                                 com.google.javascript/closure-compiler {:mvn/version "v20261021"}}
                  :main-opts ["-m" "cljs.main" "-co" "worker.edn" "-c" "ants.worker.ui"]}
+  :board-build {:extra-paths ["test"]
+                :main-opts ["-m" "cljs.main" "-co" "board-view.edn" "-c" "ants.worker.board-page"]}
   :v3    {:replace-paths ["src"]
           :replace-deps {org.clojure/clojure {:mvn/version "1.11.1"}}
           :main-opts ["-m" "ants.v3.inspect"]}

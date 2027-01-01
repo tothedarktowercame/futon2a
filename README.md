@@ -177,6 +177,53 @@ anchors are planned.
 clojure -J-XX:ActiveProcessorCount=2 -X:worker:v2-test :dirs '["test/ants/worker" "test/ants/v2"]'
 ```
 
+### Board drawing test
+
+The separate drawing test replays a fixed action script through
+`ants.board.world` with seed 42. The fixture lives in
+`test/ants/worker/board_fixture.clj`. From the repository root, with the
+same sibling checkout and JDK as Alice, build the test page and serve its
+directory on loopback.
+
+```sh
+clojure -J-XX:ActiveProcessorCount=2 -M:worker-build:board-build
+clojure -J-XX:ActiveProcessorCount=2 -X:worker:v2-test ants.worker.board-fixture/write!
+python3 -m http.server 8187 --bind 127.0.0.1 --directory target/board-view
+```
+
+Open [the board drawing test](http://127.0.0.1:8187/). The menu selects
+the 15 × 15 six-ant board, the 7 × 7 two-ant board or a deliberately
+invalid frame. Use the buttons or Left and Right to step. Click an ant
+or use Tab and Enter to select it. A line connects each name to its cell.
+A gold crumb indicates cargo. The arrow shows the stored return direction
+and fades with remaining lifetime. The selected name is available in
+`#board[data-selected]` and the `board-select` event carries `detail.name`
+and `detail.round`. Alice is selected initially when present.
+
+`ants.worker.board-view/valid?` checks one frame before drawing. The
+fixture file contains arrays of frames under `large`, `small` and
+`invalid`. JSON uses the same keys as the EDN below without colons.
+
+```edn
+{:width 7 :height 7 :round 2 :home [3 3]
+ :food [{:cell [3 4] :stock 0}]
+ :marks [{:cell [3 3] :arrow [0 1] :strength 0.875}]
+ :ants [{:name "Alice" :cell [3 3] :cargo false :heading [-1 -1]
+         :action "return"}]}
+```
+
+Dimensions are positive integers and the round is a nonnegative integer.
+Cells are zero-based `[x y]` pairs with x increasing right and y increasing
+down. Food and marks each have at most one entry per cell. Stock is a
+nonnegative integer. Arrows and headings are nonzero unit steps along
+one or both axes. An arrow must point to a cell inside the board. Strength
+is remaining life divided by initial lifetime, in (0, 1]. Ant names are
+unique nonblank strings. Ants can share cells. Cargo is Boolean. The
+optional action is the move that produced the frame. Missing or null
+means no action supplied. `ants.worker.board-ui/mount!` takes the board
+and status DOM elements and returns a function that draws one frame per
+call. The test page supplies those frames from `frames.json`.
+
 ### Wire format
 
 The `--variables` model has unequal habits and nonzero novelty. The stdin
