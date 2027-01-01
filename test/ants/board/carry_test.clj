@@ -76,6 +76,5 @@
           (is (identical? board (:world result)))
           (is (nil? (:event result)))))
       (is (= :worker-mismatch (:reason (turn/advance board :alice previous))))
-      (is (= :cue-mismatch (:reason (turn/advance (world/board 4) :anna previous))))
       (is (= :not-finish-result
              (:reason (turn/advance board :anna (update-in previous [:record :dAfter 0] inc))))))))

@@ -92,7 +92,11 @@
   (apply-move world ant (propose world ant (model/input counts))))
 
 (defn- continue-trial [world ant previous input]
-  (let [result (propose world ant input)]
+  (let [result (propose world ant input)
+        old (get-in previous [:record :step 1 :obs])
+        current (world/sense world ant)
+        result (cond-> result
+                 (not= old current) (assoc :cue-change {:old old :new current}))]
     (if (not= :ok (:status result))
       (assoc result :world world)
       (let [chain (carry/check-chain-rounded model/grid-exponent
@@ -103,6 +107,7 @@
 
 (defn advance
   "Continue the same worker's checked move without ticking the world.
+  A changed cue is a new observation, not a break in count continuity.
   If a prepared input is supplied, require it to match the stopped trial's successor."
   ([world ant previous]
    (advance world ant previous nil))
@@ -112,8 +117,6 @@
        (not= :ok status) (assoc successor :world world)
        (not= ant (:ant previous))
        {:status :refused :reason :worker-mismatch :world world}
-       (not= (world/sense world ant) (get-in previous [:record :step 1 :obs]))
-       {:status :refused :reason :cue-mismatch :world world}
        (and (some? prepared) (not= (:counts input) (:counts prepared)))
        {:status :refused :reason :carry-count-mismatch :world world}
        (and (some? prepared) (not= (:novelty input) (:novelty prepared)))
