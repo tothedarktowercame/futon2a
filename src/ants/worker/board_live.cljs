@@ -13,6 +13,17 @@
   "The feed's policy order (futon2/board world/action-order)."
   ["exploit" "explore" "follow" "return"])
 
+;; What each plotted number is, as board-sparklines/extract computes it.
+(def ^:private plot-titles
+  {"Q(s)" "Q(s): belief in the most likely state"
+   "β" "β: policy precision"
+   "a" "a: total added to the likelihood counts this round"
+   "c" "c: total of the preference counts"
+   "d" "d: total of the initial-state counts"
+   "e" "e: total of the habit counts"
+   "G" "G"
+   "Q(π)" "Q(π)"})
+
 (def ^:private policy-palette ["#963e18" "#3e503b" "#2d5f8a" "#8a6d2d"])
 
 (def ^:private ant-palette ["#963e18" "#3e503b" "#2d5f8a" "#8a6d2d" "#7a3e6e" "#4d6e2d"])
@@ -187,12 +198,13 @@
                                  roster (get-in @state [:feed :roster])
                                  lines (if policy?
                                          (if (= scope :all)
-                                           (mapv (fn [ant color]
-                                                   (let [action (chosen rounds ant)]
+                                           ;; One policy on one axis: the selected ant's choice,
+                                           ;; drawn for every ant, so the lines are comparable.
+                                           (let [action (chosen rounds name)]
+                                             (mapv (fn [ant color]
                                                      {:series (spark/series [quantity action] rounds ant)
-                                                      :color color :width 1.2
-                                                      :label (str ant " · " (or action "no choice"))}))
-                                                 roster ant-palette)
+                                                      :color color :width 1.2 :label ant})
+                                                   roster ant-palette))
                                            (mapv (fn [action color]
                                                    {:series (spark/series [quantity action] rounds name)
                                                     :color color
@@ -211,11 +223,14 @@
                              (hide! "plot" false)
                              (let [head (node container "div" "plot-head" nil)]
                                (node head "h3" nil
-                                     (str quantity (cond policy?
-                                                         (if (= scope :all) " of each ant’s chosen action"
-                                                             " by policy")
-                                                         (= scope :all) " · all six ants"
-                                                         :else "")))
+                                     (str (get plot-titles quantity quantity)
+                                          (cond policy?
+                                                (if (= scope :all)
+                                                  (str " of " (or (chosen rounds name) "no choice")
+                                                       " · all six ants")
+                                                  " by policy")
+                                                (= scope :all) " · all six ants"
+                                                :else "")))
                                (let [toggle (node head "button" "plot-toggle"
                                                   (if (= scope :all) "This ant" "All six ants"))]
                                  (.addEventListener toggle "click"
